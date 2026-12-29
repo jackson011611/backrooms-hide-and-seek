@@ -1,0 +1,1 @@
+{"name":"backrooms-hide-and-seek","type":"module","scripts":{"start":"node server.js"},"dependencies":{"ws":"8.18.0"}}
