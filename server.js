@@ -25,7 +25,7 @@ new WebSocketServer({ server }).on('connection', ws => {
       if (typeof m.code === 'string') { if (Date.now() - (me.tried || 0) > 2000) { me.tried = Date.now(); if (process.env.MOD_CODE && m.code === process.env.MOD_CODE.toUpperCase()) send(me, {type:'mod'}); } return; }
       if (m.setMode && (L.phase === 'waiting' || L.phase === 'break')) L.mode = ['Hide and Seek','Infection','Darkness'].includes(m.setMode) ? m.setMode : L.mode;
       if (m.sig) { const p = L.players.get(m.sig.to); if (p) send(p, {type:'sig', from:me.id, data:m.sig.data}); }
-      if (Array.isArray(m.pose) && m.pose.length === 9) me.pose = m.pose; me.name = String(m.name).replace(/[^A-Z0-9]/g,'').slice(0,10); me.color = (m.color|0) % 6; me.hat = m.hat|0; me.ready = !!m.ready; me.yaw = +m.yaw || 0; me.voice = !!m.voice; me.hq = Array.isArray(m.hq) ? m.hq.slice(0,8).map(Number) : null; me.curl = Array.isArray(m.curl) ? m.curl.slice(0,6).map(Number) : []; } catch {}
+      if (Array.isArray(m.pose) && m.pose.length === 9) me.pose = m.pose; me.name = String(m.name).replace(/[^A-Z0-9]/g,'').slice(0,10); me.color = (m.color|0) % 6; me.hat = m.hat|0; me.ready = !!m.ready; me.yaw = +m.yaw || 0; me.voice = !!m.voice; me.cane = m.cane|0; me.pal = m.pal|0; me.lit = !!m.lit; me.hq = Array.isArray(m.hq) ? m.hq.slice(0,8).map(Number) : null; me.curl = Array.isArray(m.curl) ? m.curl.slice(0,6).map(Number) : []; } catch {}
   });
   ws.on('close', () => {
     L.players.delete(me.id);
@@ -71,7 +71,7 @@ setInterval(() => {
       }
     }
     const state = {type:'state', phase:L.phase, result:L.result, mode:L.mode, t:Math.max(0, Math.ceil(L.t)),
-      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose, name:p.name, color:p.color, hat:p.hat, ready:p.ready, yaw:p.yaw, curl:p.curl, voice:p.voice, hq:p.hq}))};
+      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose, name:p.name, color:p.color, hat:p.hat, ready:p.ready, yaw:p.yaw, curl:p.curl, voice:p.voice, cane:p.cane, pal:p.pal, lit:p.lit, hq:p.hq}))};
     all.forEach(p => send(p, state));
   }
 }, 50);
