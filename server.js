@@ -2,7 +2,7 @@ import http from 'http';
 import fs from 'fs';
 import { WebSocketServer } from 'ws';
 
-const MAX = 15, HIDE = 30, SEEK = 90, BREAK = 30, TAG = 0.7;
+const MAX = 15, HIDE = 30, SEEK = 90, BREAK = 30, TAG = 0.35;
 const SPAWN = [0,0,0], HIDERS = [100,0,0], JAIL = [0,0,-100], START = [76,0,-24];
 
 const server = http.createServer((q, r) => {
@@ -44,7 +44,7 @@ function endRound(L) {
   for (const p of L.players.values()) { p.role = 'lobby'; move(p, SPAWN); }
 }
 const near = (m, h) => [0,3,6].some(i =>
-  Math.hypot(m.pose[i]-h.pose[0], m.pose[i+1]-h.pose[1], m.pose[i+2]-h.pose[2]) < TAG);
+  [0,0.4].some(d => Math.hypot(m.pose[i]-h.pose[0], m.pose[i+1]-h.pose[1]+d, m.pose[i+2]-h.pose[2]) < TAG));
 
 setInterval(() => {
   for (const L of lobbies) {

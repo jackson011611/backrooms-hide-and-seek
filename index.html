@@ -95,6 +95,7 @@ function push(p, r){ // returns p moved out of any solid, or null if not touchin
   for (const b of solids) {
     const e = b.clone().expandByScalar(r);
     if (!e.containsPoint(out)) continue;
+    if (b.max.y <= 0.01) { out.y = e.max.y; hit = true; continue; }
     let best;
     for (const a of ['x','y','z']) for (const v of [e.min[a], e.max[a]])
       if (!best || Math.abs(v-out[a]) < best.d) best = {a, v, d:Math.abs(v-out[a])};
@@ -114,8 +115,9 @@ function physics(dt){
   const fix = new THREE.Vector3(); let touching = 0;
   for (let i=0;i<2;i++) {
     const h = realHand(i);
-    const hit = push(h, 0.12);
-    if (hit) { const a = anchors[i] || push(h, 0.1) || h.clone(); anchors[i] = a; fix.add(a.clone().sub(h)); touching++; }
+    const hit = push(h, 0.08);
+    if (hit) { const a = anchors[i] ? anchors[i].lerp(hit, 0.15) : push(h, 0.06) || h.clone();
+      if (a.distanceTo(h) > 0.9) { anchors[i] = null; continue; } anchors[i] = a; fix.add(a.clone().sub(h)); touching++; }
     else anchors[i] = null;
   }
   if (touching) {
@@ -129,7 +131,7 @@ function physics(dt){
 }
 function collideHead(){
   const head = camera.position.clone().add(rig.position);
-  const out = push(head, 0.2);
+  const out = push(head, 0.15);
   if (out) rig.position.add(out.sub(head));
 }
 
@@ -151,7 +153,14 @@ const others = new Map();
 function avatar(){
   const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial();
   const ball = (r,m,x=0,y=0,z=0,to=g) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r,16,12), m); s.position.set(x,y,z); to.add(s); return s; };
-  const head = ball(0.25,mat); ball(0.12,mat); ball(0.12,mat);
+  const head = ball(0.25,mat);
+  for (const side of [1,-1]) {
+    const hand = ball(0.065,mat);
+    [[-0.04,-0.09,0],[0,-0.1,0],[0.04,-0.09,0],[0.075*side,-0.03,-0.7*side]].forEach(([x,z,turn]) => {
+      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.017,0.07,4,8), mat);
+      f.position.set(x,0,z); f.rotation.set(Math.PI/2,0,turn); hand.add(f);
+    });
+  }
   ball(0.22,mat,0,-0.4,0,head);
   const eyes = new THREE.MeshBasicMaterial({color:0xffffff});
   for (const x of [-0.1,0.1]) { ball(0.08,eyes,x,0.04,-0.21,head); ball(0.035,new THREE.MeshBasicMaterial({color:0x000000}),x,0.04,-0.285,head); }
@@ -170,12 +179,19 @@ function pose(g, p){
     const from = head.position.clone().add(new THREE.Vector3(0,-0.35,0)), d = hand.position.clone().sub(from), a = u.arms[i];
     a.position.copy(from).addScaledVector(d,0.5); a.scale.y = d.length();
     a.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize());
+    hand.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1), d);
   });
   const bad = p.role === 'monster';
   u.mat.color.set(bad ? 0xbb0000 : COLORS[p.color]); u.eyes.color.set(bad ? 0xffee00 : 0xffffff);
   u.horns.forEach(h => h.visible = bad);
   if (u.name !== p.name) u.tag.userData.set(u.name = p.name);
 }
+const self = avatar();
+{ const head = self.children[0];
+  head.material = new THREE.MeshBasicMaterial({visible:false});
+  head.children.forEach((c,i) => { c.visible = i === 0; });
+  head.children[0].position.set(0,-0.5,0.08); }
+let myRole = 'lobby';
 // ---------- sounds ----------
 let audio, lastPhase = '';
 function beep(freq, len, vol=0.15, type='square'){
@@ -203,6 +219,7 @@ ws.onmessage = e => {
   const seen = new Set();
   for (const p of m.players) {
     if (p.id === myId) {
+      myRole = p.role;
       const role = p.role === 'monster' ? 'You are the monster' : p.role === 'hider' ? 'You are hiding' : 'In spawn';
       say(m.phase === 'waiting' ? 'Waiting for 2 or more players' : m.phase === 'break' ? `${m.result}. Next round ${m.t}s` : `${role}. ${m.phase} ${m.t}s`);
       if (m.phase !== lastPhase) { lastPhase = m.phase; beep(m.phase === 'break' ? 220 : 660, 0.8); }
@@ -248,6 +265,9 @@ renderer.setAnimationLoop(now => {
   const on = Math.sin(now/90)*Math.sin(now/1300) < 0.8;
   lamp.color.set(on ? 0xffffee : 0x444433);
   scene.children[0].intensity = on || rig.position.x < 50 ? 2 : 0.9;
+  mine.forEach(h => h.visible = false);
+  const eye = camera.position.clone().add(rig.position);
+  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:myRole, color:myColor, name:''});
   renderer.render(scene, camera);
 });
 </script>
