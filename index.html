@@ -5,12 +5,13 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.setPixelRatio?.(1);
+
 document.body.append(renderer.domElement, VRButton.createButton(renderer));
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x665522, 2));
@@ -423,6 +424,18 @@ function avatar(){
   mat.map = fur; body.material.map = fur;
   tag.scale.set(0.45,0.45,1); pal.scale.set(0.75,1,0.75); cane.scale.setScalar(0.6);
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.07,0.09,10), new THREE.MeshBasicMaterial({color:0xffffaa})); lamp.position.set(0,0.3,-0.12); lamp.rotation.x = -1.57; head.add(lamp);
+  const add = (to,geo,color,x,y,z) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color})); m.position.set(x,y,z); to.add(m); return m; };
+  hats.forEach((h,i) => h.position.y += i === 5 ? 0 : 0.08);
+  add(hats[0], new THREE.BoxGeometry(0.22,0.02,0.16), 0x2244cc, 0,-0.05,-0.2); add(hats[0], new THREE.SphereGeometry(0.03), 0xffffff, 0,0.08,0);
+  for (let i=0;i<6;i++) add(hats[1], new THREE.SphereGeometry(0.028), i%2 ? 0xdd1133 : 0x2266ff, Math.cos(i*1.047)*0.18, 0, Math.sin(i*1.047)*0.18);
+  add(hats[2], new THREE.SphereGeometry(0.05), 0xffffff, 0,0.18,0);
+  for (const [y,r] of [[-0.08,0.108],[0.02,0.071]]) add(hats[2], new THREE.TorusGeometry(r,0.012,6,20), 0x22ddff, 0,y,0).rotation.x = Math.PI/2;
+  add(hats[3], new THREE.CylinderGeometry(0.134,0.134,0.05,20), 0xcc1111, 0,-0.1,0);
+  add(hats[4], new THREE.TorusGeometry(0.17,0.05,8,24), 0xfff6aa, 0,0,0).material = new THREE.MeshBasicMaterial({color:0xfff6aa, transparent:true, opacity:0.3});
+  { const c = document.createElement('canvas'); c.width = c.height = 64; const q = c.getContext('2d'); q.fillStyle = '#fff'; q.fillRect(0,0,64,64); q.fillStyle = '#d11'; q.fillRect(0,0,32,64);
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(7,1); t.colorSpace = THREE.SRGBColorSpace;
+    cane.children[0].material.map = t; cane.children.slice(1).forEach(b => b.visible = false); }
+  for (const x of [-0.022,0.022]) add(pal, new THREE.ConeGeometry(0.018,0.04,8), 0xdd1133, x,0.06,-0.052).rotation.z = x > 0 ? Math.PI/2 : -Math.PI/2;
   g.userData = {lamp, gore, flesh, cane, bulbs, pal, glow, extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
   scene.add(g); return g;
 }
@@ -470,11 +483,14 @@ function pose(g, p){
 const self = avatar();
 { const head = self.children[0];
   head.traverse(o => o.layers.set(3)); head.children.find(c => c.geometry.parameters.radius === 0.22).traverse(o => o.layers.set(0)); }
-const mirror = new THREE.Mesh(new THREE.PlaneGeometry(5,3), new THREE.MeshBasicMaterial({color:0x223344}));
+const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:768, textureHeight:768});
 mirror.position.set(-12.6,1.5,0); mirror.rotation.y = Math.PI/2; scene.add(mirror);
 mirror.camera?.layers.enable(3);
-self.traverse(o => o.layers.set(3));
-[self.children[1], self.children[2], self.userData.cane, self.userData.pal].forEach(o => o.traverse(c => c.layers.set(0)));
+self.traverse(o => o.layers.set(0));
+const myBody = [self.children[0]];
+const showMe = v => myBody.forEach(o => o.visible = v);
+const drawMirror = mirror.onBeforeRender;
+mirror.onBeforeRender = (...args) => { showMe(true); self.updateMatrixWorld(true); drawMirror.apply(mirror, args); showMe(false); };
 let myRole = 'lobby', wasRole = '', lastT = 0;
 // ---------- sounds ----------
 let audio, lastPhase = '';
@@ -590,12 +606,12 @@ grow(12);
 function tpTo(x,z){ rig.position.set(x-camera.position.x*SIZE, 0, z-camera.position.z*SIZE); vel.set(0,0,0); anchors.fill(null); }
 function startLava(){ lavaT = performance.now(); best = 0; lava.visible = true; tpTo(0,200); }
 const boardSigns = [0,1,2,3,4,5].map(i => { const s = label(i ? '' : 'LAVA TOP 5', 2, 0.35); s.position.set(-9.2,2.6-i*0.36,9.2); s.rotation.y = Math.PI*0.75; scene.add(s); return s; });
-const torch = new THREE.SpotLight(0xfff4cc, 40, 18, 0.45, 0.5, 1); torch.visible = false; scene.add(torch.target);
+const torch = new THREE.SpotLight(0xfff4cc, 40, 18, 0.45, 0.5, 1); torch.visible = false; scene.add(torch, torch.target);
 const prevRel = [new THREE.Vector3(), new THREE.Vector3()], palPos = new THREE.Vector3();
 function extras(now, dt){
   const A = !!src[order[1]]?.gamepad?.buttons[4]?.pressed || !!keys.KeyF;
   if (A && !aDown) { light = !light; beep(600,0.05); }
-  aDown = A; torch.visible = light; if (light) scene.add(torch); else scene.remove(torch);
+  aDown = A; torch.visible = light;
   const dir = camera.getWorldDirection(new THREE.Vector3());
   torch.position.copy(headPos()); torch.position.y += 0.15; torch.target.position.copy(torch.position).add(dir);
   handPos.forEach((h,i) => { const rel = h.clone().sub(headPos()); if (dt > 0 && rel.distanceTo(prevRel[i])/dt > 1.4) punchT = now; prevRel[i].copy(rel); });
@@ -696,6 +712,7 @@ function frame(now){
   scene.fog.far = dark ? 7 : 70;
   if (dark) scene.children[0].intensity = 0.25;
 
+  showMe(false);
   grab(); listen(); extras(now, dt); modTick(now); horror(now);
   
   const jump = Math.max(0, Math.sin((now-hop)/80))*(now-hop < 1000 ? 0.06 : 0);
