@@ -17,7 +17,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x665522, 2));
 const camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.05, 200);
 camera.position.y = 1.6;
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-const SIZE = 0.7; rig.scale.setScalar(SIZE);
+const SIZE = 0.6; rig.scale.setScalar(SIZE);
 const headPos = () => camera.position.clone().multiplyScalar(SIZE).add(rig.position);
 scene.fog = new THREE.Fog(0x050403, 3, 26); scene.background = new THREE.Color(0x050403);
 
@@ -48,10 +48,12 @@ function room(x,z,size,wall,floor,ceil){
   for (const k of [-1,1]) { block(x+k*s,1.75,z,0.5,3.5,size,wall); block(x,1.75,z+k*s,size,3.5,0.5,wall); }
 }
 // Spawn map
-const stone = paint('#8b8a8e','#6e6d73',2500), slab = paint('#6f6c6a','#5d5a58',1500);
+const stone = paint('#6d4038','#4a2a26',1500), slab = paint('#7a5530','#634322',900), wood = paint('#8a5a2b','#6b4020',700);
+for (const [t,step] of [[stone,32],[slab,21],[wood,32]]) { const g = t.image.getContext('2d'); g.fillStyle = '#2a1a14';
+  for (let y=0;y<128;y+=step) { g.fillRect(0,y,128,3); for (let x=(y/step%2)*32;x<128;x+=64) g.fillRect(x,y,3,step); } t.needsUpdate = true; }
 room(0,0,26,stone,slab,0x2b2222);
 for (const sx of [-1,1]) for (const sz of [-1,1]) for (let i=0;i<=8;i++) block(sx*(7+i*0.75), 1.75, sz*(13-i*0.75), 0.9, 3.5, 0.9, stone);
-block(-4,0.4,-4,2,0.8,2,0x8a5a2b); block(4,0.7,-4,2,1.4,2,0x8a5a2b);
+block(-4,0.4,-4,2,0.8,2,wood); block(4,0.7,-4,2,1.4,2,wood);
 for (let i=0;i<6;i++) block(6+i, 0.2+i*0.25, 6, 1, 0.4+i*0.5, 2, 0x8a5a2b); // climbing stairs
 block(12,2.8,3,1.6,0.3,4,0x35607a);
 for (const [x,z] of [[-6,6],[-8,3],[-4,9]]) block(x,0.8,z,0.8,1.6,0.8,0xbb5533);
@@ -67,7 +69,7 @@ for (let x=-24; x<=24; x+=4) for (let z=-24; z<=24; z+=4) {
   if (r < 0.35) block(100+x+2,1.75,z,0.4,3.5,2.8,wallpaper);
   else if (r < 0.7) block(100+x,1.75,z+2,2.8,3.5,0.4,wallpaper);
   const q = rand();
-  if (x<24 && z<24 && q < 0.15) block(100+x+2,0.6,z+2,1.2,1.2,1.2,0x8a5a2b);
+  if (x<24 && z<24 && q < 0.15) block(100+x+2,0.6,z+2,1.2,1.2,1.2,wood);
   else if (x<24 && z<24 && q < 0.28) {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,1.3,14), new THREE.MeshLambertMaterial({color:0x35607a}));
     b.position.set(100+x+2,0.65,z+2); scene.add(b); solids.push(new THREE.Box3().setFromObject(b));
@@ -86,7 +88,7 @@ function label(text, w, h){
   m.userData.set(text); return m;
 }
 const screen = label('Name: PLAYER', 1.6, 0.4); screen.position.set(0,1.8,-5.6); scene.add(screen);
-block(0,0.35,-5.3,2.4,0.7,1,0x5a3a22);
+block(0,0.2625,-5.3,1.8,0.525,0.75,wood);
 const buttons = [];
 function button(x,y,w,obj,press){ obj.position.set(x,y,-5.25); scene.add(obj); buttons.push({obj,w,press,down:false}); }
 [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ<'].forEach((ch,i) => button(-1.04+(i%9)*0.26, 1.45-Math.floor(i/9)*0.24, 0.12, label(ch,0.22,0.2), () => {
@@ -101,15 +103,39 @@ let hat = 0, ready = false, coins = 0, owned = [1];
 try { coins = +localStorage.coins || 0; owned = JSON.parse(localStorage.owned || '[1]'); } catch {}
 const save = () => { try { localStorage.coins = coins; localStorage.owned = JSON.stringify(owned); } catch {} };
 const readySign = label('READY UP', 1, 0.25); readySign.position.set(-2.6,1.3,-5.25); scene.add(readySign);
-const toggleReady = () => { ready = !ready; readySign.userData.set(ready ? 'READY!' : 'READY UP'); };
+const toggleReady = () => { ready = !ready; beep(ready ? 700 : 350, 0.2); readySign.userData.set(ready ? 'READY!' : 'READY UP'); };
 button(-2.6,0.9,0.22, new THREE.Mesh(new THREE.BoxGeometry(0.4,0.25,0.1), new THREE.MeshBasicMaterial({color:0x22cc44})), toggleReady);
-button(2,1,0.2, label('CREATORS',0.6,0.2), () => hat = hat === 1 ? 0 : 1);
-const bank = label('', 1.4, 0.35); bank.position.set(4,1.8,-5.25); scene.add(bank);
-const showCoins = () => bank.userData.set('Store: '+coins+' coins'); showCoins();
-[['Crown 20',2,20],['Party 10',3,10]].forEach(([text,id,cost],i) => button(3.6+i*0.9,1,0.2, label(text,0.7,0.22), () => {
-  if (!owned.includes(id)) { if (coins < cost) return; coins -= cost; owned.push(id); save(); showCoins(); }
-  hat = hat === id ? 0 : id;
-}));
+const bank = label('', 1.4, 0.35); bank.position.set(4.3,1.9,-5.55); scene.add(bank);
+const showCoins = () => bank.userData.set('Coins: '+coins);
+const items = [['Creators',1,0,0x2244cc,new THREE.CylinderGeometry(0.11,0.11,0.08,16)],['Crown',2,20,0xffcc00,new THREE.CylinderGeometry(0.12,0.1,0.1,6,1,true)],
+  ['Party hat',3,10,0xff44aa,new THREE.ConeGeometry(0.09,0.22,16)],['Top hat',4,30,0x333333,new THREE.CylinderGeometry(0.08,0.08,0.2,16)],
+  ['Halo',5,50,0xffee66,new THREE.TorusGeometry(0.1,0.02,8,24)],['Horns',6,40,0xcc1111,new THREE.TorusGeometry(0.1,0.03,8,16,Math.PI)]];
+const shopSigns = [];
+const showShop = () => shopSigns.forEach(([sign,[name,id,cost]]) => sign.userData.set(hat === id ? name+': ON' : owned.includes(id) ? name+': owned' : name+' '+cost));
+items.forEach((item,i) => {
+  const [name,id,cost,color,geo] = item, x = 2.6+i*0.7;
+  const model = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color, side:2})); model.position.set(x,1.3,-5.4); scene.add(model);
+  const sign = label(name, 0.66, 0.17); shopSigns.push([sign,item]);
+  button(x,0.95,0.22, sign, () => {
+    if (!owned.includes(id)) { if (coins < cost) return beep(120,0.4); coins -= cost; owned.push(id); beep(1200,0.3); }
+    hat = hat === id ? 0 : id; save(); showCoins(); showShop();
+  });
+});
+block(4.35,0.35,-5.6,4.4,0.7,0.6,wood);
+const today = new Date().toDateString();
+let quest = {day:today, play:0, win:0, climb:0};
+try { const q = JSON.parse(localStorage.quest); if (q.day === today) quest = q; } catch {}
+const goals = [['play','Play 2 matches',2,30],['win','Win 1 match',1,25],['climb','Climb the stairs',1,10]];
+const questSigns = goals.map((g,i) => { const s = label('', 2.2, 0.4); s.position.set(9.35,2.2-i*0.45,-9.35); s.rotation.y = -Math.PI/4; scene.add(s); return s; });
+const showQuests = () => goals.forEach(([k,text,n,pay],i) => questSigns[i].userData.set(quest[k] >= n ? text+' DONE' : `${text} ${quest[k]}/${n} +${pay}`));
+function progress(k){
+  const [,,n,pay] = goals.find(g => g[0] === k);
+  if (quest[k] >= n) return;
+  if (++quest[k] === n) { coins += pay; beep(1300,0.6,0.2,'triangle'); }
+  try { localStorage.quest = JSON.stringify(quest); } catch {}
+  save(); showCoins(); showQuests();
+}
+showCoins(); showShop(); showQuests();
 const title = label('THE BACKROOMS', 5, 1.25); title.position.set(0,2.8,-12.6); scene.add(title);
 const flat = (geo,color,x,y,z) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color, side:2})); m.position.set(x,y,z); scene.add(m); return m; };
 flat(new THREE.CircleGeometry(4.5,8), 0x4a1060, 0,0.01,1).rotation.x = -Math.PI/2;
@@ -122,14 +148,14 @@ function neon(text, color, w, x, y, z, turn){
   m.position.set(x,y,z); m.rotation.y = turn; scene.add(m);
 }
 flat(new THREE.PlaneGeometry(3,1.3), 0x0a9ec4, 4,2.65,-5.9); neon('SHOP!', '#ffffff', 2.6, 4,2.65,-5.88, 0);
-block(4,0.35,-5.6,2.4,0.7,0.6,0x6b4020);
 neon('HIDE OR SEEK', '#39ff6a', 5, 12.6,2.3,0, -Math.PI/2);
 neon('MIRROR', '#ff44cc', 2.4, -12.6,3.2,0, Math.PI/2);
 neon('STAY QUIET', '#ffaa22', 4, 0,2.2,12.6, Math.PI);
-block(0,0.3,-2.5,1.4,0.6,0.6,0x2a2320);
-const modeSign = label('Hide and Seek', 1.6, 0.4); modeSign.position.set(0,1.5,-2.5); scene.add(modeSign);
-const red = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.18,0.12,20), new THREE.MeshBasicMaterial({color:0xdd1111}));
-button(0,0.7,0.2, red, () => ws.send(JSON.stringify({setMode:true}))); red.position.set(0,0.66,-2.5);
+block(-5,1.1,-2.2,2,2.2,0.2,stone);
+const modeSign = label('Hide and Seek', 1.6, 0.4); modeSign.position.set(-5,1.85,-2.08); scene.add(modeSign);
+['Hide and Seek','Infection','Darkness'].forEach((name,i) => button(0,0,0.18, label(name,0.9,0.24), () => ws.send(JSON.stringify({setMode:name}))));
+buttons.slice(-3).forEach((b,i) => b.obj.position.set(-5,1.4-i*0.32,-2.05));
+let gameMode = '';
 let mic = null, muted = false;
 const muteSign = label('Mic: on', 0.7, 0.2);
 button(-3.7,1,0.2, muteSign, () => { muted = !muted; mic?.getTracks().forEach(t => t.enabled = !muted); muteSign.userData.set(muted ? 'Mic: off' : 'Mic: on'); });
@@ -152,7 +178,8 @@ async function signal(id, data){
   await pc.setRemoteDescription(data);
   if (data.type === 'offer') await describe(id, pc);
 }
-const part = (w,h,d,color,x,y,z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshLambertMaterial({color})); m.position.set(x,y,z); scene.add(m); return m; };
+const pcParts = [];
+const part = (w,h,d,color,x,y,z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), new THREE.MeshLambertMaterial({color})); m.position.set(x,y,z); scene.add(m); pcParts.push(m); return m; };
 part(2,1.2,0.3,0xd8d0b8, 0,1.85,-5.78); part(1.75,0.75,0.02,0x111111, 0,1.93,-5.62); // monitor and glass
 part(0.3,0.5,0.2,0xbfb79f, 0,1,-5.75); part(0.8,0.05,0.4,0xbfb79f, 0,0.73,-5.65); // stand
 part(1.95,0.04,0.84,0xc9c1a8, 0,0.72,-5.13); // keyboard
@@ -170,6 +197,10 @@ buttons.slice(27,33).forEach((b,i) => b.obj.position.set(-0.75+i*0.3, 1.41, -5.6
   });
   key.position.set(-0.855+i*0.19, 0.755, -4.82);
 });
+const PC = new THREE.Vector3(0,0,-5.3);
+const shrink = o => { o.position.sub(PC).multiplyScalar(0.75).add(PC); o.scale.multiplyScalar(0.75); };
+pcParts.forEach(shrink); shrink(screen);
+buttons.filter(b => b.obj.position.x > -1.2 && b.obj.position.x < 1.2 && b.obj.position.z < -4.5).forEach(b => { shrink(b.obj); b.w *= 0.75; });
 // mod room
 block(-10.9,1.75,3.5,3.7,3.5,0.3,stone); block(-10.9,1.75,7,3.7,3.5,0.3,stone);
 block(-9.1,1.75,3.95,0.3,3.5,0.7,stone); block(-9.1,1.75,6.55,0.3,3.5,0.7,stone); block(-9.1,2.9,5.25,0.3,1.2,1.9,stone);
@@ -194,6 +225,14 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyK') { const c = prompt('Mod code'); if (c) ws.send(JSON.stringify({code:c.toUpperCase()})); }
   if (/^Digit[1-4]$/.test(e.code)) modSigns[e.code[5]-1]();
 });
+const doorMesh = door, openBtn = label('DOOR', 0.5, 0.22); openBtn.rotation.y = Math.PI/2;
+button(0,0,0.2, openBtn, () => {
+  if (!isMod) return beep(120,0.4);
+  const i = solids.indexOf(doorBox);
+  if (i < 0) { solids.push(doorBox); doorMesh.visible = true; } else { solids.splice(i,1); doorMesh.visible = false; }
+  beep(160,0.5,0.2,'sawtooth');
+});
+openBtn.position.set(-8.85,1,4);
 // Monster waiting room
 room(0,-100,5,0x220000,0x110000,0x110000);
 
@@ -229,7 +268,8 @@ function physics(dt){
   for (let i=0;i<2;i++) {
     const h = realHand(i);
     const hit = push(h, 0.065);
-    if (hit) { const a = anchors[i] ? anchors[i].lerp(hit, 0.15) : push(h, 0.06) || h.clone();
+    if (hit) { if (!anchors[i]) beep(90+Math.random()*40, 0.08, 0.2, 'triangle');
+      const a = anchors[i] ? anchors[i].lerp(hit, 0.15) : push(h, 0.06) || h.clone();
       if (a.distanceTo(h) > 0.9) { anchors[i] = null; continue; } anchors[i] = a; fix.add(a.clone().sub(h)); touching++; }
     else anchors[i] = null;
   }
@@ -318,6 +358,13 @@ function avatar(){
   const extra = [0,1,2,3].map(() => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1,8), mat); g.add(a); return a; });
   const elbows = [0,1].map(() => ball(0.06*SIZE,mat));
   head.scale.setScalar(SIZE); g.children[1].scale.setScalar(SIZE); g.children[2].scale.setScalar(SIZE);
+  body.scale.set(0.7,1.1,0.6);
+  body.add(tag); tag.position.set(0,0.03,-0.25); tag.rotation.y = Math.PI; tag.scale.set(0.8,0.8,1);
+  [...arms, ...extra].forEach(a => a.geometry = new THREE.CylinderGeometry(0.03,0.03,1,10));
+  elbows.forEach(e => e.geometry = new THREE.SphereGeometry(0.03,10,8));
+  const more = [[0x111111,new THREE.CylinderGeometry(0.13,0.13,0.3,16),0.36],[0xffee66,new THREE.TorusGeometry(0.17,0.025,8,24),0.42],[0xcc1111,new THREE.TorusGeometry(0.16,0.04,8,16,Math.PI),0.18]]
+    .map(([c,geo,y],i) => { const h = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:c})); h.position.y = y; if (i === 1) h.rotation.x = Math.PI/2; head.add(h); return h; });
+  hats.push(...more);
   g.userData = {extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
   scene.add(g); return g;
 }
@@ -339,7 +386,7 @@ function pose(g, p){
     const reach = 0.85*SIZE, bend = Math.sqrt(Math.max(0, reach*reach - d.lengthSq()))/2;
     const elbow = from.clone().addScaledVector(d,0.5).addScaledVector(out, bend);
     u.elbows[i].position.copy(elbow); limb(u.arms[i], from, elbow); limb(u.extra[i], elbow, hand.position);
-    if (p.hq) hand.quaternion.fromArray(p.hq, i*4); else hand.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1), n);
+    if (p.hq) hand.quaternion.fromArray(p.hq, i*4).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1), i ? -Math.PI/2 : Math.PI/2)); else hand.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1), n);
   });
   u.extra[2].visible = u.extra[3].visible = false;
   const bad = p.role === 'monster';
@@ -357,7 +404,7 @@ const self = avatar();
 const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:768, textureHeight:768});
 mirror.position.set(-12.6,1.5,0); mirror.rotation.y = Math.PI/2; scene.add(mirror);
 mirror.camera?.layers.enable(3);
-let myRole = 'lobby';
+let myRole = 'lobby', wasRole = '', lastT = 0;
 // ---------- sounds ----------
 let audio, lastPhase = '';
 function beep(freq, len, vol=0.15, type='square'){
@@ -387,16 +434,17 @@ ws.onmessage = e => {
   if (m.type === 'sig') signal(m.from, m.data).catch(() => {});
   if (m.type === 'mod') { unlock(); beep(990,0.5); }
   if (m.type !== 'state') return;
-  modeSign.userData.set(m.mode);
+  modeSign.userData.set(m.mode); gameMode = m.mode;
   for (const [id,v] of peers) if (!m.players.some(p => p.id === id)) { v.pc.close(); peers.delete(id); }
   for (const p of m.players) if (mic && p.voice && p.id < myId && !peers.has(p.id)) describe(p.id, peer(p.id).pc);
   const seen = new Set();
   for (const p of m.players) {
     if (p.id === myId) {
-      myRole = p.role;
+      myRole = p.role; if (p.role === 'hider' || p.role === 'monster') wasRole = p.role;
+      if (m.t !== lastT && m.phase !== 'waiting' && m.t <= 5) beep(500,0.1); lastT = m.t;
       const role = p.role === 'monster' ? 'You are the monster' : p.role === 'hider' ? 'You are hiding' : 'In spawn';
       say(m.phase === 'waiting' ? `Ready: ${m.players.filter(p => p.ready).length}/${m.players.length} (2 or more needed)` : m.phase === 'break' ? `${m.result}. Next round ${m.t}s` : `${role}. ${m.phase} ${m.t}s`);
-      if (m.phase !== lastPhase) { if (m.phase === 'break') { coins += 10; save(); showCoins(); if (ready) toggleReady(); }
+      if (m.phase !== lastPhase) { if (m.phase === 'break') { progress('play'); if ((wasRole === 'hider' && m.result === 'Hiders win') || (wasRole === 'monster' && m.result === 'Monster wins')) progress('win'); wasRole = ''; coins += 10; save(); showCoins(); if (ready) toggleReady(); }
         lastPhase = m.phase; beep(m.phase === 'break' ? 220 : 660, 0.8); }
       continue;
     }
@@ -450,11 +498,14 @@ renderer.setAnimationLoop(now => {
   scene.children[0].intensity = on || rig.position.x < 50 ? 2 : 0.9;
   mine.forEach(h => h.visible = false);
   const eye = headPos();
-  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:'', hq:myHands(), hat, curl:myCurl(), yaw:myYaw()});
+  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:myName, hq:myHands(), hat, curl:myCurl(), yaw:myYaw()});
   const c = (now-caughtAt)/2000;
   flash.visible = c >= 0 && c < 1;
   flash.material.opacity = 0.7*(1-c)*(0.6+0.4*Math.sin(now/60));
-  scene.fog.far = rig.position.x < 50 ? 70 : 26;
+  const dark = gameMode === 'Darkness' && rig.position.x > 50;
+  scene.fog.far = dark ? 7 : 70;
+  if (dark) scene.children[0].intensity = 0.25;
+  if (rig.position.x > 5.5 && rig.position.x < 13 && Math.abs(rig.position.z-6) < 1.5 && rig.position.y > 2) progress('climb');
   renderer.render(scene, camera);
 });
 </script>

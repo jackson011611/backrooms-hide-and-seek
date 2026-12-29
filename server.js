@@ -23,7 +23,7 @@ new WebSocketServer({ server }).on('connection', ws => {
   ws.on('message', d => {
     try { const m = JSON.parse(d);
       if (typeof m.code === 'string') { if (Date.now() - (me.tried || 0) > 2000) { me.tried = Date.now(); if (process.env.MOD_CODE && m.code === process.env.MOD_CODE.toUpperCase()) send(me, {type:'mod'}); } return; }
-      if (m.setMode && (L.phase === 'waiting' || L.phase === 'break')) L.mode = L.mode === 'Infection' ? 'Hide and Seek' : 'Infection';
+      if (m.setMode && (L.phase === 'waiting' || L.phase === 'break')) L.mode = ['Hide and Seek','Infection','Darkness'].includes(m.setMode) ? m.setMode : L.mode;
       if (m.sig) { const p = L.players.get(m.sig.to); if (p) send(p, {type:'sig', from:me.id, data:m.sig.data}); }
       if (Array.isArray(m.pose) && m.pose.length === 9) me.pose = m.pose; me.name = String(m.name).replace(/[^A-Z0-9]/g,'').slice(0,10); me.color = (m.color|0) % 6; me.hat = m.hat|0; me.ready = !!m.ready; me.yaw = +m.yaw || 0; me.voice = !!m.voice; me.hq = Array.isArray(m.hq) ? m.hq.slice(0,8).map(Number) : null; me.curl = Array.isArray(m.curl) ? m.curl.slice(0,6).map(Number) : []; } catch {}
   });
@@ -47,8 +47,8 @@ function endRound(L) {
   L.phase = 'break'; L.t = BREAK;
   for (const p of L.players.values()) { p.role = 'lobby'; move(p, SPAWN); }
 }
-const near = (m, h) => [[0,.25],[3,.065],[6,.065]].some(([i,a]) => [[0,0,.25],[0,.5,.22],[3,0,.065],[6,0,.065]].some(([j,d,b]) =>
-  Math.hypot(m.pose[i]-h.pose[j], m.pose[i+1]-h.pose[j+1]+d*0.7, m.pose[i+2]-h.pose[j+2]) < (a+b)*0.7));
+const near = (m, h) => [[0,.25],[3,.065],[6,.065]].some(([i,a]) => [[0,0,.25],[0,.5,.16],[3,0,.065],[6,0,.065]].some(([j,d,b]) =>
+  Math.hypot(m.pose[i]-h.pose[j], m.pose[i+1]-h.pose[j+1]+d*0.6, m.pose[i+2]-h.pose[j+2]) < (a+b)*0.6));
 
 setInterval(() => {
   for (const L of lobbies) {
