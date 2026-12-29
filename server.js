@@ -2,8 +2,8 @@ import http from 'http';
 import fs from 'fs';
 import { WebSocketServer } from 'ws';
 
-const MAX = 15, HIDE = 30, SEEK = 180, BREAK = 10, TAG = 0.7;
-const SPAWN = [0,0,0], HIDERS = [100,0,0], JAIL = [0,0,-100], START = [87,0,-13];
+const MAX = 15, HIDE = 30, SEEK = 90, BREAK = 30, TAG = 0.7;
+const SPAWN = [0,0,0], HIDERS = [100,0,0], JAIL = [0,0,-100], START = [76,0,-24];
 
 const server = http.createServer((q, r) => {
   r.writeHead(200, {'Content-Type':'text/html'});
@@ -17,11 +17,11 @@ const move = (p, to) => send(p, {type:'tp', to});
 new WebSocketServer({ server }).on('connection', ws => {
   let L = lobbies.find(l => l.players.size < MAX);
   if (!L) lobbies.push(L = {players:new Map(), phase:'waiting', t:0, monster:0});
-  const me = {id:nextId++, ws, role:'lobby', pose:null};
+  const me = {id:nextId++, ws, role:'lobby', pose:null, name:'PLAYER', color:0};
   L.players.set(me.id, me);
   send(me, {type:'hello', id:me.id});
   ws.on('message', d => {
-    try { const m = JSON.parse(d); if (Array.isArray(m.pose) && m.pose.length === 9) me.pose = m.pose; } catch {}
+    try { const m = JSON.parse(d); if (Array.isArray(m.pose) && m.pose.length === 9) me.pose = m.pose; me.name = String(m.name).replace(/[^A-Z0-9]/g,'').slice(0,10); me.color = (m.color|0) % 6; } catch {}
   });
   ws.on('close', () => {
     L.players.delete(me.id);
@@ -39,6 +39,7 @@ function startRound(L) {
   }
 }
 function endRound(L) {
+  L.result = [...L.players.values()].some(p => p.role === 'hider') ? 'Hiders win' : 'Monster wins';
   L.phase = 'break'; L.t = BREAK;
   for (const p of L.players.values()) { p.role = 'lobby'; move(p, SPAWN); }
 }
@@ -62,8 +63,8 @@ setInterval(() => {
         if (L.t <= 0) endRound(L);
       }
     }
-    const state = {type:'state', phase:L.phase, t:Math.max(0, Math.ceil(L.t)),
-      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose}))};
+    const state = {type:'state', phase:L.phase, result:L.result, t:Math.max(0, Math.ceil(L.t)),
+      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose, name:p.name, color:p.color}))};
     all.forEach(p => send(p, state));
   }
 }, 50);
