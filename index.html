@@ -11,6 +11,7 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
+renderer.setPixelRatio?.(1); renderer.xr.setFramebufferScaleFactor?.(0.8); renderer.xr.setFoveation?.(1);
 document.body.append(renderer.domElement, VRButton.createButton(renderer));
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x665522, 2));
@@ -80,17 +81,17 @@ function label(text, w, h){
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const t = new THREE.CanvasTexture(c);
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({map:t, side:2}));
-  m.userData.set = s => { const g = c.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0,0,256,64);
-    g.fillStyle = '#6f6'; g.font = '40px sans-serif'; g.textAlign = 'center'; g.fillText(s,128,46,244); t.needsUpdate = true; };
+  m.userData.set = s => { if (s === m.userData.s) return; m.userData.s = s; const g = c.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0,0,256,64);
+    g.fillStyle = m.userData.ink || '#6f6'; g.font = '40px sans-serif'; g.textAlign = 'center'; g.fillText(s,128,46,244); t.needsUpdate = true; };
   m.userData.set(text); return m;
 }
-const screen = label('Name: PLAYER', 1.6, 0.4); screen.position.set(0,1.8,-5.6); scene.add(screen);
+const screen = label('', 1.6, 0.4); screen.userData.ink = '#ffb733'; screen.position.set(0,1.8,-5.6); scene.add(screen);
 block(0,0.21,-5.3,1.44,0.42,0.6,wood);
 const buttons = [];
 function button(x,y,w,obj,press){ obj.position.set(x,y,-5.25); scene.add(obj); buttons.push({obj,w,press,down:false}); }
 [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ<'].forEach((ch,i) => button(-1.04+(i%9)*0.26, 1.45-Math.floor(i/9)*0.24, 0.12, label(ch,0.22,0.2), () => {
-  if (field === 0) return;
-  if (coding) { code = ch === '<' ? code.slice(0,-1) : (code+ch).slice(0,12); screen.userData.set('Code: '+'*'.repeat(code.length)); return; }
+  if (field !== 1) return;
+  if (coding) { code = ch === '<' ? code.slice(0,-1) : (code+ch).slice(0,12); screen.userData.set('Mic: < '+(muted ? 'OFF' : 'ON')+' >'); return; }
   typed = ch === '<' ? typed.slice(0,-1) : (typed+ch).slice(0,10);
   myName = typed || 'PLAYER'; screen.userData.set('Name: '+myName);
 }));
@@ -208,11 +209,13 @@ let field = 0;
 const NAMES = ['Blue','Green','Yellow','Purple','Orange','White'];
 buttons.splice(27,6).forEach(b => scene.remove(b.obj));
 const menu = () => screen.userData.set(field === 0 ? 'Color < '+NAMES[myColor]+' >' : field === 1 ? 'Name: '+myName : 'Code: '+'*'.repeat(code.length));
-const pick = d => { field = (field+d+2)%2; coding = field === 2; code = ''; menu(); };
-const shade = d => { if (field) return; myColor = (myColor+d+6)%6; menu(); };
+const pick = d => { field = (field+d+3)%3; coding = false; menu(); };
+const shade = d => { if (field === 2) { muted = !muted; mic?.getTracks().forEach(t => t.enabled = !muted); return menu(); } if (field) return; myColor = (myColor+d+6)%6; menu(); };
 [['\u25B2',1.05,-5.42,() => pick(-1)],['\u25BC',1.05,-5.22,() => pick(1)],['\u25C0',0.96,-5.02,() => shade(-1)],['\u25B6',1.15,-5.02,() => shade(1)],['ENTER',1.05,-4.82,() => { if (field === 2) { ws.send(JSON.stringify({code})); code = ''; menu(); } }]]
   .forEach(([text,x,z,press]) => { const k = label(text,0.17,0.15); k.rotation.x = -Math.PI/2; button(0,0,0.11,k,press); k.position.set(x,0.755,z); });
 menu();
+buttons.splice(buttons.findIndex(b => b.obj === muteSign), 1); scene.remove(muteSign);
+buttons.filter(b => /^[0-9]$/.test(b.obj.userData.s)).forEach(b => { scene.remove(b.obj); buttons.splice(buttons.indexOf(b),1); });
 const PC = new THREE.Vector3(0,0,-5.3);
 const shrink = o => { o.position.sub(PC).multiplyScalar(0.6).add(PC); o.scale.multiplyScalar(0.6); };
 pcParts.forEach(shrink); shrink(screen);
@@ -254,6 +257,7 @@ function push(p, r){ // returns p moved out of any solid, or null if not touchin
   for (const b of solids) {
     const e = b.clone().expandByScalar(r);
     if (!e.containsPoint(out)) continue;
+    if (mods['No clip'] && b.max.y > 0.01) continue;
     if (b.max.y <= 0.01) { out.y = e.max.y; hit = true; continue; }
     let best;
     for (const a of ['x','y','z']) for (const v of [e.min[a], e.max[a]])
@@ -292,7 +296,7 @@ function physics(dt){
   const pad = src[order[0]]?.gamepad, ax = pad?.axes[2] || 0, az = pad?.axes[3] || 0;
   if (Math.hypot(ax,az) > 0.15) rig.position.add(new THREE.Vector3(ax,0,az).applyAxisAngle(camera.up, myYaw()).multiplyScalar((mods.Speed ? 6 : myRole === 'monster' ? 3.6 : 2.8)*dt));
   const under = headPos(); under.y -= 0.55*SIZE;
-  if (!mods.Fly && src[order[1]]?.gamepad?.buttons[5]?.pressed && vel.y < 0.5 && (rig.position.y < 0.05 || push(under, 0.25*SIZE))) { vel.y = 5; beep(300,0.15); }
+  if (!mods.Fly && src[order[1]]?.gamepad?.buttons[5]?.pressed && vel.y < 0.5 && (rig.position.y < 0.05 || push(under, 0.25*SIZE))) { vel.y = mods['Super jump'] || form === 2 ? 8 : 5; beep(300,0.15); }
   collideHead();
   const floor = SIZE*(0.72 - camera.position.y); // lets your hands reach the ground
   if (rig.position.y < floor) { rig.position.y = floor; vel.set(vel.x*0.8, 0, vel.z*0.8); }
@@ -322,6 +326,10 @@ function say(text){
   tex.needsUpdate = true;
 }
 const others = new Map();
+const fur = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#ddd'; g.fillRect(0,0,128,128);
+  for (let i=0;i<1400;i++) { const x = Math.random()*128, y = Math.random()*128; g.strokeStyle = i%2 ? '#777' : '#fff'; g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.random()*4-2, y+7); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3,2); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 function avatar(){
   const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial();
   const ball = (r,m,x=0,y=0,z=0,to=g) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r,16,12), m); s.position.set(x,y,z); to.add(s); return s; };
@@ -413,14 +421,17 @@ function avatar(){
   pal.clear(); const fur = lam(0x9a6a3a), pale = lam(0xe0c090), ink = lam(0x111111);
   [[0.06,fur,0,0.015,0],[0.04,pale,0,0.01,-0.035],[0.055,fur,0,0.11,0],[0.027,pale,0,0.095,-0.048],[0.009,ink,0,0.103,-0.074],[0.009,ink,-0.022,0.125,-0.05],[0.009,ink,0.022,0.125,-0.05]].forEach(([r,m,x,y,z]) => ball(r,m,x,y,z,pal));
   for (const x of [-1,1]) { ball(0.024,fur,x*0.043,0.16,0,pal); ball(0.026,fur,x*0.065,0.035,-0.01,pal); ball(0.03,fur,x*0.04,-0.035,-0.02,pal); }
-  g.userData = {gore, flesh, cane, bulbs, pal, glow, extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
+  mat.map = fur; body.material.map = fur;
+  tag.scale.set(0.45,0.45,1); pal.scale.set(0.75,1,0.75); cane.scale.setScalar(0.6);
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.07,0.09,10), new THREE.MeshBasicMaterial({color:0xffffaa})); lamp.position.set(0,0.3,-0.12); lamp.rotation.x = -1.57; head.add(lamp);
+  g.userData = {lamp, gore, flesh, cane, bulbs, pal, glow, extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
   scene.add(g); return g;
 }
 function pose(g, p){
   const u = g.userData, [head,l,r] = g.children;
   [head,l,r].forEach((c,i) => c.position.fromArray(p.pose, i*3));
   head.rotation.y = p.yaw || 0;
-  head.rotation.z = p.role === 'caught' ? performance.now()/80 : 0;
+  
   u.fingers.forEach((f,i) => f.rotation.x = -1.4*((p.curl || [])[i] || 0));
   u.hats.forEach((h,i) => h.visible = p.hat === i+1);
   const limb = (a,from,to) => { const d = to.clone().sub(from); a.position.copy(from).addScaledVector(d,0.5); a.scale.set(SIZE, d.length(), SIZE);
@@ -445,23 +456,26 @@ function pose(g, p){
   if (p.pal) { u.pal.position.copy(p.pal === 5 ? new THREE.Vector3().fromArray(p.palPos) : p.pal === 1 ? onShoulder : p.pal === 2 ? onHead : g.children[p.pal-2].position); u.pal.rotation.y = head.rotation.y + (p.pal > 2 ? Math.PI : 0); u.pal.rotation.z = p.pal === 5 ? Math.sin(performance.now()/180)*0.4 : 0; }
   u.bulbs.forEach((b,i) => b.visible = !!p.lit && Math.sin(performance.now()/160 + i*i*7) + Math.sin(performance.now()/370 + i*3) > 0);
   u.glow.position.copy(chest); u.glow.material.color.set(p.role === 'monster' ? 0xff0000 : 0x0066ff);
-  u.glow.visible = gamePhase === 'seeking' && (p.role === 'monster' || p.role === 'hider') && !p.self && Date.now() % 15000 < 1500;
+  u.glow.visible = gamePhase === 'seeking' && (p.role === 'monster' || p.role === 'hider') && !p.self && Date.now() % 15000 < 1500 || (!p.self && !!mods['See all']);
   u.extra[2].visible = u.extra[3].visible = false;
-  const bad = p.role === 'monster';
+  const bad = p.role === 'monster' || p.look === 1; u.lamp.visible = !!p.lamp;
   u.mat.color.set(bad ? 0x151517 : COLORS[p.color]); u.gore.forEach(b => b.visible = bad);
   u.mouth.visible = bad; u.claws.forEach(c => c.visible = bad);
   u.body.material.color.set(bad ? 0x151517 : COLORS[p.color]);
+  if (p.role === 'caught') { u.mat.color.set(0x555555); u.body.material.color.set(0x555555); }
   u.parts.visible = u.tail.visible = true;
   u.eyes.color.set(bad ? 0xff2200 : 0xcc8822); u.eyes.color.set(bad ? 0xffee00 : 0xffffff);
-  u.horns.forEach(h => h.visible = bad);
+  u.horns.forEach(h => h.visible = bad); u.bad = bad;
   if (u.name !== p.name) u.tag.userData.set(u.name = p.name);
 }
 const self = avatar();
 { const head = self.children[0];
   head.traverse(o => o.layers.set(3)); head.children.find(c => c.geometry.parameters.radius === 0.22).traverse(o => o.layers.set(0)); }
-const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:768, textureHeight:768});
+const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:384, textureHeight:384});
 mirror.position.set(-12.6,1.5,0); mirror.rotation.y = Math.PI/2; scene.add(mirror);
 mirror.camera?.layers.enable(3);
+self.traverse(o => o.layers.set(3));
+[self.children[1], self.children[2], self.userData.cane, self.userData.pal].forEach(o => o.traverse(c => c.layers.set(0)));
 let myRole = 'lobby', wasRole = '', lastT = 0;
 // ---------- sounds ----------
 let audio, lastPhase = '';
@@ -522,7 +536,7 @@ ws.onmessage = e => {
 setInterval(() => {
   if (ws.readyState !== 1) return;
   const head = headPos();
-  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor, hat, ready, cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], palPos:palPos.toArray(), punch:performance.now()-punchT < 250 || !!keys.KeyP, voice:!!mic, hq:myHands(), curl:myCurl(), yaw:myYaw()}));
+  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor, hat, ready, cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], palPos:palPos.toArray(), punch:src.some(s => s?.gamepad?.buttons[1]?.pressed) || !!keys.KeyP, lamp:light, look:form === 1 ? 1 : 0, voice:!!mic, hq:myHands(), curl:myCurl(), yaw:myYaw()}));
 }, 50);
 
 // ---------- loop (WASD + Q/E to test on a computer) ----------
@@ -538,8 +552,10 @@ function grab(){
   [0,1].forEach(i => {
     const down = !!src[order[i]]?.gamepad?.buttons[1]?.pressed, h = handPos[i];
     if (down && !gripping[i]) {
-      if (worn[9] && h.distanceTo(palAt === 5 ? palPos : palAt === 2 ? eye : chest) < 0.35) palAt = 3+i;
-      else if (worn[7] && i === 1 && h.distanceTo(handPos[0].clone().lerp(chest,0.3)) < 0.22) caneAt = 2+i;
+      const shoulder = eye.clone(); shoulder.y -= 0.12; shoulder.x += 0.1;
+      const dp = worn[9] && palAt !== 4-i ? h.distanceTo(palAt === 5 ? palPos : palAt === 2 ? eye : shoulder) : 9;
+      const dc = worn[7] && i === 1 && caneAt === 1 ? h.distanceTo(handPos[0].clone().lerp(chest,0.3)) : 9;
+      if (dc < 0.3 && dc <= dp) caneAt = 2+i; else if (dp < 0.3) palAt = 3+i;
     }
     if (!down && gripping[i]) { if (palAt === 3+i) { if (h.distanceTo(eye) < 0.3) palAt = 2; else if (h.y < 0.4) { palAt = 5; palPos.copy(h); } else palAt = 1; } if (caneAt === 2+i) caneAt = 1; }
     gripping[i] = down;
@@ -581,8 +597,8 @@ function extras(now, dt){
   const A = !!src[order[1]]?.gamepad?.buttons[4]?.pressed || !!keys.KeyF;
   if (A && !aDown) { light = !light; beep(600,0.05); }
   aDown = A; torch.visible = light;
-  const dir = renderer.xr.isPresenting ? new THREE.Vector3(0,0,-1).applyQuaternion(renderer.xr.getController(order[1]).quaternion) : camera.getWorldDirection(new THREE.Vector3());
-  torch.position.copy(renderer.xr.isPresenting ? handPos[1] : headPos()); torch.target.position.copy(torch.position).add(dir);
+  const dir = camera.getWorldDirection(new THREE.Vector3());
+  torch.position.copy(headPos()); torch.position.y += 0.15; torch.target.position.copy(torch.position).add(dir);
   handPos.forEach((h,i) => { const rel = h.clone().sub(headPos()); if (dt > 0 && rel.distanceTo(prevRel[i])/dt > 1.4) punchT = now; prevRel[i].copy(rel); });
   if (lavaT) {
     const up = headPos().y, level = Math.max(-0.2, (now-lavaT-8000)/1000*0.3);
@@ -597,13 +613,62 @@ function extras(now, dt){
     palPos.y = Math.abs(Math.sin(now/180))*0.08;
   }
 }
+const FORMS = ['Normal','Monster look','Super jump','Dash','Ghost']; let form = 0;
+block(4,0.45,3,1,0.9,1,stone);
+const statue = avatar(); pose(statue, {pose:[4,1.55,3, 3.65,1.15,3, 4.35,1.15,3], role:'monster', color:0, yaw:0});
+const formSign = label('Sandbox: Normal', 1.2, 0.3);
+button(0,0,0.25, formSign, () => { form = (form+1)%FORMS.length; formSign.userData.set('Sandbox: '+FORMS[form]); mods['No clip'] = form === 4; });
+formSign.position.set(4,0.65,2.45); formSign.rotation.y = Math.PI;
+const EXTRA = ['No clip','Platforms','Teleport gun','Go crazy','Slide','Super jump','See all'];
+EXTRA.forEach(n => mods[n] = false);
+const panel = Object.keys(mods).map(name => {
+  const s = label(name, 0.2, 0.055); s.userData.ink = '#ffffff';
+  const b = {obj:s, w:0.035, down:false, press:() => { mods[name] = !mods[name]; s.userData.set((mods[name] ? '* ' : '')+name); }};
+  s.userData.s = ''; s.userData.set(name); s.visible = false; scene.add(s); return b;
+});
+let inRoom = false, menuOpen = false, yDown = false, tDown = false; const plats = [null,null];
+function modTick(now){
+  const at = headPos();
+  if (!inRoom && at.x < -9.1 && at.z > 3.6 && at.z < 6.9) { inRoom = menuOpen = true; panel.forEach(b => buttons.push(b)); }
+  const Y = !!src[order[0]]?.gamepad?.buttons[5]?.pressed;
+  if (Y && !yDown) menuOpen = !menuOpen; yDown = Y;
+  panel.forEach((b,i) => { b.obj.visible = inRoom && menuOpen; b.obj.position.copy(handPos[0]); b.obj.position.x += (i%2)*0.21-0.1; b.obj.position.y += 0.42-Math.floor(i/2)*0.065;
+    b.obj.quaternion.copy(camera.quaternion); if (!b.obj.visible) b.down = true; });
+  handPos.forEach((h,i) => {
+    const want = mods.Platforms && src[order[i]]?.gamepad?.buttons[1]?.pressed;
+    if (want && !plats[i]) { block(h.x, h.y-0.14, h.z, 0.5, 0.08, 0.5, 0xaa33ff); plats[i] = [scene.children[scene.children.length-1], solids[solids.length-1]]; }
+    if (!want && plats[i]) { scene.remove(plats[i][0]); solids.splice(solids.indexOf(plats[i][1]),1); plats[i] = null; }
+  });
+  const T = !!src[order[1]]?.gamepad?.buttons[0]?.pressed;
+  if (mods['Teleport gun'] && T && !tDown) {
+    const ray = new THREE.Ray(handPos[1].clone(), new THREE.Vector3(0,0,-1).applyQuaternion(renderer.xr.getController(order[1]).quaternion)), hit = new THREE.Vector3();
+    let best = null; for (const s of solids) if (ray.intersectBox(s, hit) && (!best || hit.distanceTo(ray.origin) < best.distanceTo(ray.origin))) best = hit.clone();
+    if (best) { best.addScaledVector(ray.direction, -0.5); rig.position.set(best.x-camera.position.x*SIZE, Math.max(0,best.y), best.z-camera.position.z*SIZE); vel.set(0,0,0); beep(1500,0.2); }
+  }
+  tDown = T;
+  if (mods['Go crazy']) myColor = Math.floor(now/150)%6;
+  if (mods.Slide && vel.lengthSq() > 0.5) { rig.position.x += vel.x*0.008; rig.position.z += vel.z*0.008; }
+  if (form === 3 && src[order[1]]?.gamepad?.buttons[3]?.pressed) rig.position.addScaledVector(new THREE.Vector3(0,0,-1).applyAxisAngle(camera.up, myYaw()), 0.12);
+}
+let drone, beat = 0;
+function horror(now){
+  if (!audio) return;
+  if (!drone) { drone = audio.createGain(); drone.gain.value = 0; drone.connect(audio.destination);
+    for (const f of [43,45.5,61]) { const o = audio.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(drone); o.start(); } }
+  let near = 99;
+  if (gamePhase === 'seeking' && myRole === 'hider') for (const g of others.values()) if (g.userData.bad) near = Math.min(near, g.children[0].position.distanceTo(headPos()));
+  const fear = Math.max(0, 1-near/14);
+  drone.gain.value = fear*0.09;
+  if (fear && now-beat > 1100-800*fear) { beat = now; beep(60,0.15,0.5*fear+0.1,'sine'); setTimeout(() => beep(50,0.12,0.3*fear,'sine'), 140); }
+  if (fear > 0.4 && Math.random() < 0.004) [900,760,1100,640].forEach((f,i) => setTimeout(() => beep(f,0.25,0.12,'sawtooth'), i*70));
+}
 const keys = {};
 let yaw = 0, last = performance.now();
 onkeydown = e => { keys[e.code] = true; if (e.code === 'KeyR' && !e.repeat) toggleReady(); };
 onkeyup = e => keys[e.code] = false;
 renderer.setAnimationLoop(now => {
   const dt = Math.min((now-last)/1000, 0.033); last = now;
-  if (renderer.xr.isPresenting) { if (dt > 0) physics(dt); }
+  if (renderer.xr.isPresenting) { if (dt > 0 && myRole !== 'caught') physics(dt); }
   else {
     yaw += ((keys.KeyQ?1:0) - (keys.KeyE?1:0))*2*dt;
     camera.position.set(0,1.6,0); camera.rotation.set(0,yaw,0);
@@ -623,15 +688,16 @@ renderer.setAnimationLoop(now => {
   scene.children[0].intensity = on || rig.position.x < 50 ? 2 : 0.9;
   mine.forEach(h => h.visible = false);
   const eye = headPos();
-  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:myName, hq:myHands(), self:true, palPos:palPos.toArray(), cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], hat, curl:myCurl(), yaw:myYaw()});
+  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:myName, hq:myHands(), self:true, lamp:light, look:form === 1 ? 1 : 0, palPos:palPos.toArray(), cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], hat, curl:myCurl(), yaw:myYaw()});
   const c = (now-caughtAt)/2000;
   flash.visible = c >= 0 && c < 1;
-  flash.material.opacity = 0.7*(1-c)*(0.6+0.4*Math.sin(now/60));
+  flash.material.opacity = 0.7*(1-c);
   const dark = gameMode === 'Darkness' && rig.position.x > 50;
   scene.fog.far = dark ? 7 : 70;
   if (dark) scene.children[0].intensity = 0.25;
 
-  grab(); listen(); extras(now, dt);
+  grab(); listen(); extras(now, dt); modTick(now); horror(now);
+  mirror.visible = headPos().x < -4 && headPos().x > -20;
   const jump = Math.max(0, Math.sin((now-hop)/80))*(now-hop < 1000 ? 0.06 : 0);
   self.userData.pal.position.y += jump;
   bubble.position.copy(self.userData.pal.position); bubble.position.y += 0.25; bubble.quaternion.copy(camera.quaternion);
