@@ -23,6 +23,7 @@ new WebSocketServer({ server }).on('connection', ws => {
   send(me, {type:'hello', id:me.id});
   ws.on('message', d => {
     try { const m = JSON.parse(d);
+      if (typeof m.owner === 'string') { if (process.env.CREATOR_KEY && m.owner === process.env.CREATOR_KEY) { me.creator = true; send(me, {type:'creator'}); } return; }
       if (typeof m.code === 'string') { if (Date.now() - (me.tried || 0) > 2000) { me.tried = Date.now(); if (process.env.MOD_CODE && m.code === process.env.MOD_CODE.toUpperCase()) send(me, {type:'mod'}); } return; }
       if (m.setMode && (L.phase === 'waiting' || L.phase === 'break')) L.mode = ['Hide and Seek','Infection','Darkness'].includes(m.setMode) ? m.setMode : L.mode;
       if (m.sig) { const p = L.players.get(m.sig.to); if (p) send(p, {type:'sig', from:me.id, data:m.sig.data}); }
@@ -74,7 +75,7 @@ setInterval(() => {
       }
     }
     const state = {type:'state', phase:L.phase, result:L.result, mode:L.mode, board:[...board].sort((a,b) => b[1]-a[1]).slice(0,5), t:Math.max(0, Math.ceil(L.t)),
-      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose, name:p.name, color:p.color, hat:p.hat, ready:p.ready, yaw:p.yaw, curl:p.curl, voice:p.voice, cane:p.cane, pal:p.pal, lit:p.lit, look:p.look, lamp:p.lamp, ans:p.ans, talk:p.talk, palPos:p.palPos, hq:p.hq}))};
+      players: all.map(p => ({id:p.id, role:p.role, pose:p.pose, name:p.name, color:p.color, hat:p.hat === 1 && !p.creator ? 0 : p.hat, ready:p.ready, yaw:p.yaw, curl:p.curl, voice:p.voice, cane:p.cane, pal:p.pal, lit:p.lit, look:p.look, lamp:p.lamp, ans:p.ans, talk:p.talk, palPos:p.palPos, hq:p.hq}))};
     all.forEach(p => send(p, state));
   }
 }, 50);

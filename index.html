@@ -115,6 +115,7 @@ items.forEach((item,i) => {
   const model = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color, side:2})); model.position.set(x,1.3+up,-5.4); scene.add(model);
   const sign = label(name, 0.66, 0.17); shopSigns.push([sign,item]);
   button(x,0.95+up,0.2, sign, () => {
+    if (id === 1 && !creator) return beep(120,0.4);
     if (!owned.includes(id)) { if (coins < cost) return beep(120,0.4); coins -= cost; owned.push(id); beep(1200,0.3); }
     if (id < 7) hat = hat === id ? 0 : id; else worn[id] = !worn[id]; save(); showCoins(); showShop();
   });
@@ -509,10 +510,14 @@ let myId = 0, caughtAt = -1e9;
 const flash = new THREE.Mesh(new THREE.SphereGeometry(0.4), new THREE.MeshBasicMaterial({color:0xff0000, side:1, transparent:true, depthTest:false}));
 flash.visible = false; camera.add(flash);
 const ws = new WebSocket(location.origin.replace('http','ws'));
+let creator = false, ownerKey = new URLSearchParams(location.search || '').get('key');
+try { if (ownerKey) localStorage.creatorKey = ownerKey; else ownerKey = localStorage.creatorKey; } catch {}
+ws.onopen = () => { if (ownerKey) ws.send(JSON.stringify({owner:ownerKey})); };
 ws.onclose = () => say('Disconnected. Reload the page.');
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.type === 'hello') myId = m.id;
+  if (m.type === 'creator') creator = true;
   if (m.type === 'tp') {
     rig.position.set(m.to[0]-camera.position.x*SIZE, m.to[1], m.to[2]-camera.position.z*SIZE);
     vel.set(0,0,0); anchors.fill(null);
@@ -763,13 +768,25 @@ for (let x=-2.7;x<=2.7;x+=0.45) { const bar = new THREE.Mesh(new THREE.CylinderG
 let gateOpen = false;
 function press(x,y,z,text,fn,w=1){ const s = label(text,w,0.26); button(0,0,0.24,s,fn); s.position.set(x,y,z); return s; }
 press(3.7,1,-12.9,'OPEN GATE', () => { gateOpen = !gateOpen; const i = solids.indexOf(gateBox); if (gateOpen && i >= 0) solids.splice(i,1); else if (!gateOpen && i < 0) solids.push(gateBox); beep(70,1.2,0.3,'sawtooth'); });
-const beasts = [[-14,-28],[14,-30],[-8,-46],[9,-48],[0,-40]].map(([x,z],i) => ({g:avatar(), home:new THREE.Vector3(x,1.15,z), at:new THREE.Vector3(x,1.15,z), look:i%5}));
+const ROOMS = [[-20,-4,-27,-13.5],[-20,-4,-40,-27],[-20,-4,-53,-40],[4,20,-33,-13.5],[4,20,-53,-33]];
+for (const x of [-4,4]) {
+  const mids = x < 0 ? [-20.25,-33.5,-46.5] : [-23.25,-43]; let from = -13.5;
+  for (const z of [...mids,-54.2]) { const len = from-(z+1.2); if (len > 0.1) block(x,1.75,from-len/2,0.4,3.5,len,steel); if (z > -53) block(x,3,z,0.4,1,2.4,steel); from = z-1.2; }
+}
+for (const z of [-27,-40]) block(-12,1.75,z,16,3.5,0.4,steel);
+block(12,1.75,-33,16,3.5,0.4,steel);
+ROOMS.forEach(([a,b,c,d],i) => neon('ROOM '+(i+1), '#ff5555', 1.6, a < 0 ? -3.75 : 3.75, 2.9, i === 3 ? -23.25 : i === 4 ? -43 : [-20.25,-33.5,-46.5][i], a < 0 ? Math.PI/2 : -Math.PI/2));
+const beasts = ROOMS.map((r,i) => { const home = new THREE.Vector3((r[0]+r[1])/2, 1.15, (r[2]+r[3])/2); return {g:avatar(), r, home, at:home.clone(), look:i}; });
 // the pit and the cave
 flat(new THREE.CircleGeometry(1.8,24), 0x000000, 0,0.02,-50).rotation.x = -Math.PI/2;
 neon('MINE: JUMP IN', '#ffaa22', 4, 0,2.4,-52.9, 0);
 room(0,-200,30,rock,rock,0x151210);
 { const l = new THREE.PointLight(0xffddaa,60,40); l.position.set(0,3,-200); scene.add(l); }
-press(0,1,-187.5,'CLIMB OUT', () => tpTo(0,-46), 1.2);
+block(0,1.6,-185.6,2.4,3.2,0.2,0x666f75); for (const x of [-1.2,1.2]) block(x,1.6,-186.4,0.15,3.2,1.6,0x8a949c);
+neon('ELEVATOR', '#ffee55', 2.2, 0,2.6,-185.75, Math.PI);
+let ride = 0;
+const lift = label('UP TO SPAWN', 1.3, 0.3); button(0,0,0.25, lift, () => { if (!ride) { ride = performance.now(); beep(90,2.5,0.25,'sawtooth'); } });
+lift.position.set(0,1,-185.75); lift.rotation.y = Math.PI;
 const KINDS = [['green',0x33ff66,500],['blue',0x3388ff,1000],['pink',0xff44cc,5000]];
 function newOre(o){
   const r = Math.random(), k = r < 0.6 ? 0 : r < 0.9 ? 1 : 2, size = 0.7+Math.random()**3*1.3;
@@ -778,14 +795,15 @@ function newOre(o){
 }
 const ores = Array.from({length:30}, () => { const o = {mesh:new THREE.Mesh(new THREE.OctahedronGeometry(0.3), new THREE.MeshBasicMaterial()), back:0, last:0}; scene.add(o.mesh); newOre(o); return o; });
 // sell machine and kiosk
-block(-4,0.7,-50,1.6,1.4,1,0x445055);
-const bagSign = label('',2.4,0.35); bagSign.position.set(-4,2.1,-49.4); scene.add(bagSign);
+block(-5,0.7,5,1.6,1.4,1,0x445055);
+const bagSign = label('',2.4,0.35); bagSign.position.set(-5,2.1,4.4); bagSign.rotation.y = Math.PI; scene.add(bagSign);
 const cap = () => save2.bag ? 20 : 5;
-const showBag = () => bagSign.userData.set('Bag '+save2.ores.length+'/'+cap()+'  Coins '+coins);
-press(-4,1.2,-49.4,'SELL ORES', () => { if (!save2.ores.length) return beep(120,0.3); coins += save2.ores.reduce((a,v) => a+v,0); save2.ores = []; keep(); showBag(); cheer = performance.now(); beep(1400,0.6); }, 1.4);
-block(5,0.5,-50,3.2,1,0.8,wood); neon('KIOSK', '#33ddff', 2, 5,2.3,-50, 0);
+let bagText = '';
+const showBag = () => { const t = 'Bag '+save2.ores.length+'/'+cap()+'  Coins '+coins; if (t !== bagText) bagSign.userData.set(bagText = t); };
+const sell = press(-5,1.2,4.4,'SELL ORES', () => { if (!save2.ores.length) return beep(120,0.3); coins += save2.ores.reduce((a,v) => a+v,0); save2.ores = []; keep(); showBag(); cheer = performance.now(); beep(1400,0.6); }, 1.4); sell.rotation.y = Math.PI;
+block(5,0.5,5,3.2,1,0.8,wood); neon('KIOSK', '#33ddff', 2, 5,2.3,5, Math.PI);
 [[3.9,'Iron pick 2k',2000,() => save2.pick >= 2, () => save2.pick = 2],[5,'Gem pick 8k',8000,() => save2.pick >= 3, () => save2.pick = 3],[6.1,'Backpack 1500',1500,() => save2.bag, () => save2.bag = true]]
-  .forEach(([x,text,cost,has,give]) => press(x,1.2,-49.5,text, () => { if (has() || coins < cost) return beep(120,0.3); coins -= cost; give(); keep(); showBag(); beep(1200,0.4); }, 0.9));
+  .forEach(([x,text,cost,has,give]) => press(10-x,1.2,4.5,text, () => { if (has() || coins < cost) return beep(120,0.3); coins -= cost; give(); keep(); showBag(); beep(1200,0.4); }, 0.9).rotation.y = Math.PI);
 // pickaxes in your hand
 const picks = [0,1].map(() => { const g = new THREE.Group(); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.3,8), new THREE.MeshLambertMaterial({color:0x7a4a22})); h.position.y = 0.1;
   const head = new THREE.Mesh(new THREE.TorusGeometry(0.1,0.015,6,12,Math.PI), new THREE.MeshBasicMaterial()); head.position.y = 0.19; g.add(h,head); scene.add(g); return g; });
@@ -797,20 +815,30 @@ for (const q of portals) {
   for (const dx of [-1.05,1.05]) block(q.x+dx,0.9,12.55,0.22,1.8,0.3,stone);
 }
 // buddy faces
-let cheer = -1e9;
+let cheer = -1e9; const drops = [];
+function loot(now, dt){
+  for (let i=drops.length-1;i>=0;i--) { const d = drops[i];
+    d.fall += 6*dt; d.gem.position.y = Math.max(0.15, d.gem.position.y-d.fall*dt); d.gem.rotation.y += dt*2;
+    const taken = now-d.born > 500 && handPos.some((h,k) => h.distanceTo(d.gem.position) < 0.35 && (!renderer.xr.isPresenting || src[order[k]]?.gamepad?.buttons[1]?.pressed));
+    if (!taken) continue;
+    if (save2.ores.length >= cap()) { if (now-d.born > 1000) { beep(120,0.1); d.born = now; } continue; }
+    save2.ores.push(d.value); scene.remove(d.gem); drops.splice(i,1); cheer = now; keep(); beep(1500,0.2);
+  }
+}
 const inPal = (geo,y) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0x220a0a})); m.position.set(0,y,-0.078); self.userData.palHead.add(m); return m; };
 const smile = inPal(new THREE.TorusGeometry(0.016,0.004,6,12,Math.PI),-0.012); smile.rotation.z = Math.PI;
 const gasp = inPal(new THREE.SphereGeometry(0.014,10,8),-0.02);
 const swing = [new THREE.Vector3(), new THREE.Vector3()];
 function world(now, dt){
+  if (ride && now-ride > 2500) { ride = 0; tpTo(0,0); beep(1200,0.5,0.2,'sine'); }
   const at = headPos(), inLab = at.z < -13.5 && at.z > -54, inCave = at.z < -180;
   gate.position.y += ((gateOpen ? 3.7 : 1.3)-gate.position.y)*Math.min(1, dt*3); gate.visible = gate.position.y < 3.4;
   let fear = false;
   for (const b of beasts) {
-    const to = at.clone().sub(b.at); to.y = 0; const d = to.length(), chase = inLab && d < 11;
+    const to = at.clone().sub(b.at); to.y = 0; const d = to.length(), chase = at.x > b.r[0] && at.x < b.r[1] && at.z > b.r[2] && at.z < b.r[3];
     const goal = chase ? to : b.home.clone().sub(b.at).setY(0);
     if (goal.length() > 0.2) b.at.addScaledVector(goal.normalize(), Math.min(dt,0.05)*(chase ? 2.3 : 1));
-    b.at.z = Math.max(-52, Math.min(-15, b.at.z));
+    b.at.x = Math.max(b.r[0]+0.5, Math.min(b.r[1]-0.5, b.at.x)); b.at.z = Math.max(b.r[2]+0.5, Math.min(b.r[3]-0.5, b.at.z));
     const yawB = Math.atan2(-goal.x,-goal.z), side = new THREE.Vector3(Math.cos(yawB),0,-Math.sin(yawB)), front = new THREE.Vector3(-Math.sin(yawB),0,-Math.cos(yawB));
     const claw = k => b.at.clone().addScaledVector(side,k*0.3).addScaledVector(front, chase ? 0.45 : 0.1).add(new THREE.Vector3(0, -0.3+Math.sin(now/120+k)*0.15, 0));
     pose(b.g, {pose:[...b.at.toArray(), ...claw(-1).toArray(), ...claw(1).toArray()], role:'monster', look:b.look, color:0, yaw:yawB, name:''});
@@ -822,14 +850,16 @@ function world(now, dt){
     const rel = h.clone().sub(at), speed = dt > 0 ? rel.distanceTo(swing[i])/dt : 0; swing[i].copy(rel);
     const g = picks[i]; g.visible = inCave && i === 1; g.position.copy(h); g.rotation.set(speed > 1 ? -1 : -0.3, myYaw(), 0); g.children[1].material.color.set([0x999999,0xdde4ee,0x44ffee][save2.pick-1]);
     if (speed > 1 && inCave) for (const o of ores) if (o.mesh.visible && now-o.last > 350 && h.distanceTo(o.mesh.position) < 0.3*o.size+0.25) {
-      if (save2.ores.length >= cap()) { beep(120,0.3); break; }
+      
       o.last = now; o.hits -= [2,3,6][save2.pick-1]; beep(500+o.kind*250,0.08);
-      if (o.hits <= 0) { save2.ores.push(Math.round(KINDS[o.kind][2]*o.size)); o.mesh.visible = false; o.back = now+20000; cheer = now; keep(); showBag(); beep(1100,0.3); }
+      if (o.hits <= 0) { const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11*o.size), o.mesh.material.clone()); gem.position.copy(o.mesh.position); scene.add(gem);
+        drops.push({gem, value:Math.round(KINDS[o.kind][2]*o.size), fall:0, born:now}); o.mesh.visible = false; o.back = now+20000; beep(1100,0.3); }
     }
   });
   for (const o of ores) if (!o.mesh.visible && now > o.back) newOre(o);
+  loot(now, dt);
   if (mods['Dupe ores']) { mods['Dupe ores'] = false; save2.ores = save2.ores.concat(save2.ores).slice(0,cap()); keep(); showBag(); panel.forEach(b => { if (b.obj.userData.s === '* Dupe ores') b.obj.userData.set('Dupe ores'); }); }
-  if (inLab || inCave) showBag();
+  showBag();
   const pal = self.userData.pal, happy = now-cheer < 2500;
   if (myRole === 'monster' || myRole === 'caught') fear = true;
   smile.visible = !fear; gasp.visible = fear; gasp.scale.setScalar(happy ? 0.6 : 1);
