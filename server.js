@@ -23,6 +23,7 @@ new WebSocketServer({ server }).on('connection', ws => {
   send(me, {type:'hello', id:me.id});
   ws.on('message', d => {
     try { const m = JSON.parse(d);
+      if (m.log) { console.log('HEADSET REPORT:', String(m.log).slice(0,300)); return; }
       if (typeof m.code === 'string') { if (Date.now() - (me.tried || 0) > 2000) { me.tried = Date.now(); if (process.env.MOD_CODE && m.code === process.env.MOD_CODE.toUpperCase()) send(me, {type:'mod'}); } return; }
       if (m.setMode && (L.phase === 'waiting' || L.phase === 'break')) L.mode = ['Hide and Seek','Infection','Darkness'].includes(m.setMode) ? m.setMode : L.mode;
       if (m.sig) { const p = L.players.get(m.sig.to); if (p) send(p, {type:'sig', from:me.id, data:m.sig.data}); }

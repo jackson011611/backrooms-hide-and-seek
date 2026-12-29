@@ -5,7 +5,6 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -471,7 +470,7 @@ function pose(g, p){
 const self = avatar();
 { const head = self.children[0];
   head.traverse(o => o.layers.set(3)); head.children.find(c => c.geometry.parameters.radius === 0.22).traverse(o => o.layers.set(0)); }
-const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:384, textureHeight:384});
+const mirror = new THREE.Mesh(new THREE.PlaneGeometry(5,3), new THREE.MeshBasicMaterial({color:0x223344}));
 mirror.position.set(-12.6,1.5,0); mirror.rotation.y = Math.PI/2; scene.add(mirror);
 mirror.camera?.layers.enable(3);
 self.traverse(o => o.layers.set(3));
@@ -591,12 +590,12 @@ grow(12);
 function tpTo(x,z){ rig.position.set(x-camera.position.x*SIZE, 0, z-camera.position.z*SIZE); vel.set(0,0,0); anchors.fill(null); }
 function startLava(){ lavaT = performance.now(); best = 0; lava.visible = true; tpTo(0,200); }
 const boardSigns = [0,1,2,3,4,5].map(i => { const s = label(i ? '' : 'LAVA TOP 5', 2, 0.35); s.position.set(-9.2,2.6-i*0.36,9.2); s.rotation.y = Math.PI*0.75; scene.add(s); return s; });
-const torch = new THREE.SpotLight(0xfff4cc, 40, 18, 0.45, 0.5, 1); torch.visible = false; scene.add(torch, torch.target);
+const torch = new THREE.SpotLight(0xfff4cc, 40, 18, 0.45, 0.5, 1); torch.visible = false; scene.add(torch.target);
 const prevRel = [new THREE.Vector3(), new THREE.Vector3()], palPos = new THREE.Vector3();
 function extras(now, dt){
   const A = !!src[order[1]]?.gamepad?.buttons[4]?.pressed || !!keys.KeyF;
   if (A && !aDown) { light = !light; beep(600,0.05); }
-  aDown = A; torch.visible = light;
+  aDown = A; torch.visible = light; if (light) scene.add(torch); else scene.remove(torch);
   const dir = camera.getWorldDirection(new THREE.Vector3());
   torch.position.copy(headPos()); torch.position.y += 0.15; torch.target.position.copy(torch.position).add(dir);
   handPos.forEach((h,i) => { const rel = h.clone().sub(headPos()); if (dt > 0 && rel.distanceTo(prevRel[i])/dt > 1.4) punchT = now; prevRel[i].copy(rel); });
@@ -698,7 +697,7 @@ function frame(now){
   if (dark) scene.children[0].intensity = 0.25;
 
   grab(); listen(); extras(now, dt); modTick(now); horror(now);
-  mirror.visible = !renderer.xr.isPresenting && headPos().x < -4 && headPos().x > -20;
+  
   const jump = Math.max(0, Math.sin((now-hop)/80))*(now-hop < 1000 ? 0.06 : 0);
   self.userData.pal.position.y += jump;
   bubble.position.copy(self.userData.pal.position); bubble.position.y += 0.25; bubble.quaternion.copy(camera.quaternion);
@@ -708,9 +707,15 @@ function frame(now){
     q.inside = inside; q.ring.rotation.z = now/900;
   }
 }
+const report = text => { try { ws.send(JSON.stringify({log:String(text)})); } catch {} };
+addEventListener('error', e => report('page error: '+e.message+' line '+e.lineno));
+renderer.domElement.addEventListener?.('webglcontextlost', () => report('graphics crashed (context lost)'));
+let vrFrames = 0;
+renderer.xr.addEventListener?.('sessionstart', () => { vrFrames = 0; report('VR started'); });
 renderer.setAnimationLoop(now => {
-  try { frame(now); } catch (e) { if (!broke) { broke = String(e.message || e); say('Error: '+broke.slice(0,40)); } }
+  try { frame(now); } catch (e) { if (!broke) { broke = String(e.message || e); say('Error: '+broke.slice(0,40)); report('game error: '+(e.stack || e)); } }
   if (![rig.position.x, rig.position.y, rig.position.z].every(Number.isFinite)) { rig.position.set(0,0,0); vel.set(0,0,0); anchors.fill(null); }
-  renderer.render(scene, camera);
+  try { renderer.render(scene, camera); } catch (e) { if (!broke) { broke = 'draw'; report('draw error: '+(e.stack || e)); } }
+  if (renderer.xr.isPresenting && ++vrFrames === 90) report('VR drawing. calls '+renderer.info?.render.calls+', head '+headPos().toArray().map(n => n.toFixed(1))+', '+navigator.userAgent);
 });
 </script>
