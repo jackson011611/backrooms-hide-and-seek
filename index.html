@@ -5,6 +5,7 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 
 const renderer = new THREE.WebGLRenderer({antialias:true});
@@ -44,8 +45,11 @@ function room(x,z,size,wall,floor,ceil){
   for (const k of [-1,1]) { block(x+k*s,1.75,z,0.5,3.5,size,wall); block(x,1.75,z+k*s,size,3.5,0.5,wall); }
 }
 // Spawn map
-room(0,0,14,0x4a7a9c,0x5b8c4a,0xcfe8ff);
+room(0,0,26,0x4a7a9c,0x5b8c4a,0xcfe8ff);
 block(-4,0.4,-4,2,0.8,2,0x8a5a2b); block(4,0.7,-4,2,1.4,2,0x8a5a2b);
+for (let i=0;i<6;i++) block(6+i, 0.2+i*0.25, 6, 1, 0.4+i*0.5, 2, 0x8a5a2b); // climbing stairs
+block(12,2.8,3,1.6,0.3,4,0x35607a);
+for (const [x,z] of [[-6,6],[-8,3],[-4,9]]) block(x,0.8,z,0.8,1.6,0.8,0xbb5533);
 // Backrooms map (same layout for everyone because the seed is fixed)
 room(100,0,56,wallpaper,carpet,tile);
 let seed = 7;
@@ -86,6 +90,19 @@ function button(x,y,w,obj,press){ obj.position.set(x,y,-5.25); scene.add(obj); b
 COLORS.forEach((c,i) => button(-0.75+i*0.3, 0.75, 0.14, new THREE.Mesh(new THREE.BoxGeometry(0.22,0.14,0.1), new THREE.MeshBasicMaterial({color:c})), () => {
   myColor = i; mine.forEach(h => h.material.color.set(c));
 }));
+let hat = 0, ready = false, coins = 0, owned = [1];
+try { coins = +localStorage.coins || 0; owned = JSON.parse(localStorage.owned || '[1]'); } catch {}
+const save = () => { try { localStorage.coins = coins; localStorage.owned = JSON.stringify(owned); } catch {} };
+const readySign = label('READY UP', 1, 0.25); readySign.position.set(-2.6,1.3,-5.25); scene.add(readySign);
+const toggleReady = () => { ready = !ready; readySign.userData.set(ready ? 'READY!' : 'READY UP'); };
+button(-2.6,0.9,0.22, new THREE.Mesh(new THREE.BoxGeometry(0.4,0.25,0.1), new THREE.MeshBasicMaterial({color:0x22cc44})), toggleReady);
+button(2,1,0.2, label('CREATORS',0.6,0.2), () => hat = hat === 1 ? 0 : 1);
+const bank = label('', 1.4, 0.35); bank.position.set(4,1.8,-5.25); scene.add(bank);
+const showCoins = () => bank.userData.set('Store: '+coins+' coins'); showCoins();
+[['Crown 20',2,20],['Party 10',3,10]].forEach(([text,id,cost],i) => button(3.6+i*0.9,1,0.2, label(text,0.7,0.22), () => {
+  if (!owned.includes(id)) { if (coins < cost) return; coins -= cost; owned.push(id); save(); showCoins(); }
+  hat = hat === id ? 0 : id;
+}));
 // Monster waiting room
 room(0,-100,5,0x220000,0x110000,0x110000);
 
@@ -106,7 +123,11 @@ function push(p, r){ // returns p moved out of any solid, or null if not touchin
 const grips = [0,1].map(i => { const g = renderer.xr.getControllerGrip(i); rig.add(g); return g; });
 const anchors = [null,null], vel = new THREE.Vector3(), handPos = [new THREE.Vector3(), new THREE.Vector3()];
 const mine = grips.map(() => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshLambertMaterial({color:0xffffff})); scene.add(s); return s; });
-const realHand = i => grips[i].position.clone().sub(camera.position).multiplyScalar(1.8).add(camera.position).add(rig.position); // 1.8 = arm length
+let order = [0,1]; const src = [null,null];
+[0,1].forEach(j => renderer.xr.getController(j).addEventListener('connected', e => {
+  src[j] = e.data; order = (e.data.handedness === 'left') === (j === 0) ? [0,1] : [1,0];
+}));
+const realHand = i => grips[order[i]].position.clone().sub(camera.position).multiplyScalar(1.35).add(camera.position).add(rig.position); // 1.35 = arm length
 
 function physics(dt){
   const before = rig.position.clone();
@@ -115,7 +136,7 @@ function physics(dt){
   const fix = new THREE.Vector3(); let touching = 0;
   for (let i=0;i<2;i++) {
     const h = realHand(i);
-    const hit = push(h, 0.08);
+    const hit = push(h, 0.065);
     if (hit) { const a = anchors[i] ? anchors[i].lerp(hit, 0.15) : push(h, 0.06) || h.clone();
       if (a.distanceTo(h) > 0.9) { anchors[i] = null; continue; } anchors[i] = a; fix.add(a.clone().sub(h)); touching++; }
     else anchors[i] = null;
@@ -125,14 +146,17 @@ function physics(dt){
     vel.lerp(rig.position.clone().sub(before).divideScalar(dt), 0.3).clampLength(0, 7);
   }
   collideHead();
-  const floor = 1.0 - camera.position.y; // lets your hands reach the ground
+  const floor = 0.72 - camera.position.y; // lets your hands reach the ground
   if (rig.position.y < floor) { rig.position.y = floor; vel.set(vel.x*0.8, 0, vel.z*0.8); }
   for (let i=0;i<2;i++) mine[i].position.copy(handPos[i].copy(anchors[i] || realHand(i)));
 }
 function collideHead(){
   const head = camera.position.clone().add(rig.position);
-  const out = push(head, 0.15);
+  const out = push(head, 0.25);
   if (out) rig.position.add(out.sub(head));
+  const body = camera.position.clone().add(rig.position); body.y -= 0.45;
+  const b = push(body, 0.22);
+  if (b) { rig.position.x += b.x-body.x; rig.position.z += b.z-body.z; }
 }
 
 // ---------- multiplayer ----------
@@ -154,43 +178,76 @@ function avatar(){
   const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial();
   const ball = (r,m,x=0,y=0,z=0,to=g) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r,16,12), m); s.position.set(x,y,z); to.add(s); return s; };
   const head = ball(0.25,mat);
+  const fingers = [];
   for (const side of [1,-1]) {
     const hand = ball(0.065,mat);
-    [[-0.04,-0.09,0],[0,-0.1,0],[0.04,-0.09,0],[0.075*side,-0.03,-0.7*side]].forEach(([x,z,turn]) => {
-      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.017,0.07,4,8), mat);
-      f.position.set(x,0,z); f.rotation.set(Math.PI/2,0,turn); hand.add(f);
+    [[-0.035,-0.05,0],[0.035,-0.05,0],[0.06*side,0,-0.8*side]].forEach(([x,z,turn]) => {
+      const joint = new THREE.Group(), f = new THREE.Mesh(new THREE.CapsuleGeometry(0.02,0.07,4,8), mat);
+      joint.position.set(x,0,z); joint.rotation.order = 'YXZ'; joint.rotation.y = turn;
+      f.position.z = -0.055; f.rotation.x = Math.PI/2; joint.add(f); hand.add(joint); fingers.push(joint);
     });
   }
-  ball(0.22,mat,0,-0.4,0,head);
+  const hats = [0x2244cc,0xffcc00,0xff44aa].map((c,i) => {
+    const h = new THREE.Mesh(i === 2 ? new THREE.ConeGeometry(0.14,0.32,16) : new THREE.CylinderGeometry(i ? 0.19 : 0.17, 0.17, 0.12, i ? 6 : 16, 1, i === 1), new THREE.MeshLambertMaterial({color:c, side:2}));
+    h.position.y = i === 2 ? 0.37 : 0.27; return h;
+  });
+  const word = label('CREATORS', 0.3, 0.075); word.position.set(0,0,-0.18); word.rotation.y = Math.PI; hats[0].add(word);
+  ball(0.22,mat,0,-0.5,0,head);
+  head.add(...hats);
   const eyes = new THREE.MeshBasicMaterial({color:0xffffff});
   for (const x of [-0.1,0.1]) { ball(0.08,eyes,x,0.04,-0.21,head); ball(0.035,new THREE.MeshBasicMaterial({color:0x000000}),x,0.04,-0.285,head); }
   const horns = [-0.16,0.16].map(x => { const h = new THREE.Mesh(new THREE.ConeGeometry(0.07,0.3,8), new THREE.MeshLambertMaterial({color:0x220000})); h.position.set(x,0.3,0); head.add(h); return h; });
   const tag = label('', 0.6, 0.15); tag.position.y = 0.55; head.add(tag);
   const arms = [0,1].map(() => { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1,8), mat); g.add(a); return a; });
-  g.userData = {mat, eyes, horns, tag, arms, name:''};
+  const body = head.children.find(c => c.geometry.parameters.radius === 0.22);
+  body.material = new THREE.MeshLambertMaterial();
+  const tan = new THREE.MeshLambertMaterial({color:0xf0c890}), dark = new THREE.MeshBasicMaterial({color:0x3a2010});
+  const parts = new THREE.Group(); head.add(parts);
+  for (const x of [-0.29,0.29]) { ball(0.13,mat,x,0.02,0,parts).scale.z = 0.4; ball(0.08,tan,x,0.02,-0.04,parts).scale.z = 0.3; }
+  ball(0.13,tan,0,-0.09,-0.18,parts).scale.set(1.2,0.8,0.8);
+  ball(0.02,dark,-0.03,-0.06,-0.285,parts); ball(0.02,dark,0.03,-0.06,-0.285,parts);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.055,0.009,6,16,Math.PI), dark);
+  smile.position.set(0,-0.11,-0.285); smile.rotation.z = Math.PI; parts.add(smile);
+  const curve = new THREE.CatmullRomCurve3([[0,-0.62,0.18],[0,-0.7,0.42],[0,-0.45,0.55],[0,-0.25,0.45],[0,-0.35,0.34]].map(p => new THREE.Vector3(...p)));
+  const tail = new THREE.Mesh(new THREE.TubeGeometry(curve,24,0.035,8), mat); head.add(tail);
+  const white = new THREE.MeshBasicMaterial({color:0xfff4d0});
+  const spike = (to,r,h,x,y,z,rx) => { const s = new THREE.Mesh(new THREE.ConeGeometry(r,h,8), white); s.position.set(x,y,z); s.rotation.x = rx; to.add(s); return s; };
+  const mouth = new THREE.Group(); head.add(mouth);
+  ball(0.09,new THREE.MeshBasicMaterial({color:0x200000}),0,-0.13,-0.2,mouth).scale.set(1.3,0.8,0.8);
+  for (const x of [-0.07,-0.025,0.025,0.07]) spike(mouth,0.018,0.07,x,-0.105,-0.28,Math.PI);
+  for (const x of [-0.045,0,0.045]) spike(mouth,0.015,0.05,x,-0.17,-0.275,0);
+  const claws = fingers.map(f => spike(f,0.018,0.09,0,0,-0.15,-Math.PI/2));
+  g.userData = {mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
   scene.add(g); return g;
 }
 function pose(g, p){
   const u = g.userData, [head,l,r] = g.children;
   [head,l,r].forEach((c,i) => c.position.fromArray(p.pose, i*3));
-  const look = l.position.clone().add(r.position).multiplyScalar(0.5).sub(head.position);
-  if (Math.hypot(look.x,look.z) > 0.1) head.rotation.y = Math.atan2(-look.x,-look.z);
+  head.rotation.y = p.yaw || 0;
+  head.rotation.z = p.role === 'caught' ? performance.now()/80 : 0;
+  u.fingers.forEach((f,i) => f.rotation.x = -1.4*((p.curl || [])[i] || 0));
+  u.hats.forEach((h,i) => h.visible = p.hat === i+1);
   [l,r].forEach((hand,i) => {
-    const from = head.position.clone().add(new THREE.Vector3(0,-0.35,0)), d = hand.position.clone().sub(from), a = u.arms[i];
+    const from = head.position.clone().add(new THREE.Vector3(i ? 0.18 : -0.18, -0.38, 0).applyAxisAngle(camera.up, head.rotation.y)), d = hand.position.clone().sub(from), a = u.arms[i];
     a.position.copy(from).addScaledVector(d,0.5); a.scale.y = d.length();
     a.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize());
     hand.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1), d);
   });
   const bad = p.role === 'monster';
-  u.mat.color.set(bad ? 0xbb0000 : COLORS[p.color]); u.eyes.color.set(bad ? 0xffee00 : 0xffffff);
+  u.mat.color.set(bad ? 0x1c0f26 : 0xb9752f);
+  u.mouth.visible = bad; u.claws.forEach(c => c.visible = bad);
+  u.body.material.color.set(bad ? 0x4a0000 : COLORS[p.color]);
+  u.parts.visible = u.tail.visible = true;
+  u.eyes.color.set(bad ? 0xff2200 : 0xffffff); u.eyes.color.set(bad ? 0xffee00 : 0xffffff);
   u.horns.forEach(h => h.visible = bad);
   if (u.name !== p.name) u.tag.userData.set(u.name = p.name);
 }
 const self = avatar();
 { const head = self.children[0];
-  head.material = new THREE.MeshBasicMaterial({visible:false});
-  head.children.forEach((c,i) => { c.visible = i === 0; });
-  head.children[0].position.set(0,-0.5,0.08); }
+  head.traverse(o => o.layers.set(3)); head.children.find(c => c.geometry.parameters.radius === 0.22).layers.set(0); }
+const mirror = new Reflector(new THREE.PlaneGeometry(5,3), {textureWidth:768, textureHeight:768});
+mirror.position.set(-12.6,1.5,0); mirror.rotation.y = Math.PI/2; scene.add(mirror);
+mirror.camera?.layers.enable(3);
 let myRole = 'lobby';
 // ---------- sounds ----------
 let audio, lastPhase = '';
@@ -205,7 +262,9 @@ addEventListener('pointerdown', () => {
   const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 110; g.gain.value = 0.02;
   o.connect(g).connect(audio.destination); o.start();
 });
-let myId = 0;
+let myId = 0, caughtAt = -1e9;
+const flash = new THREE.Mesh(new THREE.SphereGeometry(0.4), new THREE.MeshBasicMaterial({color:0xff0000, side:1, transparent:true, depthTest:false}));
+flash.visible = false; camera.add(flash);
 const ws = new WebSocket(location.origin.replace('http','ws'));
 ws.onclose = () => say('Disconnected. Reload the page.');
 ws.onmessage = e => {
@@ -215,14 +274,16 @@ ws.onmessage = e => {
     rig.position.set(m.to[0]-camera.position.x, m.to[1], m.to[2]-camera.position.z);
     vel.set(0,0,0); anchors.fill(null);
   }
+  if (m.type === 'caught') { caughtAt = performance.now(); [600,400,200].forEach((f,i) => setTimeout(() => beep(f,0.3,0.3), i*250)); }
   if (m.type !== 'state') return;
   const seen = new Set();
   for (const p of m.players) {
     if (p.id === myId) {
       myRole = p.role;
       const role = p.role === 'monster' ? 'You are the monster' : p.role === 'hider' ? 'You are hiding' : 'In spawn';
-      say(m.phase === 'waiting' ? 'Waiting for 2 or more players' : m.phase === 'break' ? `${m.result}. Next round ${m.t}s` : `${role}. ${m.phase} ${m.t}s`);
-      if (m.phase !== lastPhase) { lastPhase = m.phase; beep(m.phase === 'break' ? 220 : 660, 0.8); }
+      say(m.phase === 'waiting' ? `Ready: ${m.players.filter(p => p.ready).length}/${m.players.length} (2 or more needed)` : m.phase === 'break' ? `${m.result}. Next round ${m.t}s` : `${role}. ${m.phase} ${m.t}s`);
+      if (m.phase !== lastPhase) { if (m.phase === 'break') { coins += 10; save(); showCoins(); if (ready) toggleReady(); }
+        lastPhase = m.phase; beep(m.phase === 'break' ? 220 : 660, 0.8); }
       continue;
     }
     if (!p.pose) continue;
@@ -238,13 +299,18 @@ ws.onmessage = e => {
 setInterval(() => {
   if (ws.readyState !== 1) return;
   const head = camera.position.clone().add(rig.position);
-  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor}));
+  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor, hat, ready, curl:myCurl(), yaw:myYaw()}));
 }, 50);
 
 // ---------- loop (WASD + Q/E to test on a computer) ----------
+const myYaw = () => { const d = camera.getWorldDirection(new THREE.Vector3()); return Math.atan2(-d.x,-d.z); };
+function myCurl(){
+  return [0,1].flatMap(i => { const b = src[order[i]]?.gamepad?.buttons || [];
+    return [b[0]?.value || 0, b[1]?.value || 0, [3,4,5].some(n => b[n]?.touched) ? 1 : 0]; });
+}
 const keys = {};
 let yaw = 0, last = performance.now();
-onkeydown = e => keys[e.code] = true;
+onkeydown = e => { keys[e.code] = true; if (e.code === 'KeyR' && !e.repeat) toggleReady(); };
 onkeyup = e => keys[e.code] = false;
 renderer.setAnimationLoop(now => {
   const dt = Math.min((now-last)/1000, 0.033); last = now;
@@ -267,7 +333,10 @@ renderer.setAnimationLoop(now => {
   scene.children[0].intensity = on || rig.position.x < 50 ? 2 : 0.9;
   mine.forEach(h => h.visible = false);
   const eye = camera.position.clone().add(rig.position);
-  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:myRole, color:myColor, name:''});
+  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:'', hat, curl:myCurl(), yaw:myYaw()});
+  const c = (now-caughtAt)/2000;
+  flash.visible = c >= 0 && c < 1;
+  flash.material.opacity = 0.7*(1-c)*(0.6+0.4*Math.sin(now/60));
   renderer.render(scene, camera);
 });
 </script>
