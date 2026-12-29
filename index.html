@@ -111,7 +111,7 @@ const worn = {};
 const shopSigns = [];
 const showShop = () => shopSigns.forEach(([sign,[name,id,cost]]) => sign.userData.set((id < 7 ? hat === id : worn[id]) ? name+': ON' : owned.includes(id) ? name+': owned' : name+' '+cost));
 items.forEach((item,i) => {
-  const [name,id,cost,color,geo] = item, x = 2.6+(i%6)*0.7, up = i < 6 ? 0 : 0.65;
+  const [name,id,cost,color,geo] = item, x = 1.5+i*0.7, up = 0;
   const model = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color, side:2})); model.position.set(x,1.3+up,-5.4); scene.add(model);
   const sign = label(name, 0.66, 0.17); shopSigns.push([sign,item]);
   button(x,0.95+up,0.2, sign, () => {
@@ -119,7 +119,7 @@ items.forEach((item,i) => {
     if (id < 7) hat = hat === id ? 0 : id; else worn[id] = !worn[id]; save(); showCoins(); showShop();
   });
 });
-block(12.4,0.35,0,0.6,0.7,4.4,wood);
+block(12.4,0.35,0,0.6,0.7,6.4,wood);
 block(7.5,1.75,-2.35,0.3,3.5,2.5,stone); block(7.5,1.75,2.35,0.3,3.5,2.5,stone); block(7.5,3,0,0.3,1,2.2,stone);
 block(10.1,1.75,-3.6,5.3,3.5,0.3,stone); block(10.1,1.75,3.6,5.3,3.5,0.3,stone);
 neon('SHOP', '#33ddff', 2.2, 7.32,3,0, -Math.PI/2);
@@ -138,7 +138,7 @@ function progress(k){
 }
 showCoins(); showShop(); showQuests();
 { const shop = [bank, ...shopSigns.map(s => s[0])];
-  scene.children.forEach(o => { if (o.position.z === -5.4 && o.position.x > 2) shop.push(o); });
+  scene.children.forEach(o => { if (o.position.z === -5.4 && o.position.x > 1) shop.push(o); });
   shop.forEach(o => { o.position.set(6.8-o.position.z, o.position.y, o.position.x-4.3); o.rotation.y = -Math.PI/2; }); }
 try { const [n,c,h,w] = JSON.parse(localStorage.look); myName = String(n); typed = myName === 'PLAYER' ? '' : myName; myColor = c; hat = h; Object.assign(worn, w); showShop(); } catch {}
 setTimeout(() => setInterval(() => { try { localStorage.look = JSON.stringify([myName,myColor,hat,worn]); } catch {} }, 1000), 0);
@@ -254,6 +254,7 @@ function push(p, r){ // returns p moved out of any solid, or null if not touchin
   for (const b of solids) {
     const e = b.clone().expandByScalar(r);
     if (!e.containsPoint(out)) continue;
+    if (mods['No clip'] && b.max.y > 0.01) continue;
     if (b.max.y <= 0.01) { out.y = e.max.y; hit = true; continue; }
     let best;
     for (const a of ['x','y','z']) for (const v of [e.min[a], e.max[a]])
@@ -292,7 +293,7 @@ function physics(dt){
   const pad = src[order[0]]?.gamepad, ax = pad?.axes[2] || 0, az = pad?.axes[3] || 0;
   if (Math.hypot(ax,az) > 0.15) rig.position.add(new THREE.Vector3(ax,0,az).applyAxisAngle(camera.up, myYaw()).multiplyScalar((mods.Speed ? 6 : myRole === 'monster' ? 3.6 : 2.8)*dt));
   const under = headPos(); under.y -= 0.55*SIZE;
-  if (!mods.Fly && src[order[1]]?.gamepad?.buttons[5]?.pressed && vel.y < 0.5 && (rig.position.y < 0.05 || push(under, 0.25*SIZE))) { vel.y = 5; beep(300,0.15); }
+  if (!mods.Fly && src[order[1]]?.gamepad?.buttons[5]?.pressed && vel.y < 0.5 && (rig.position.y < 0.05 || push(under, 0.25*SIZE))) { vel.y = mods['Super jump'] ? 8 : 5; beep(300,0.15); }
   collideHead();
   const floor = SIZE*(0.72 - camera.position.y); // lets your hands reach the ground
   if (rig.position.y < floor) { rig.position.y = floor; vel.set(vel.x*0.8, 0, vel.z*0.8); }
@@ -377,8 +378,8 @@ function avatar(){
   head.scale.setScalar(SIZE); g.children[1].scale.setScalar(SIZE); g.children[2].scale.setScalar(SIZE);
   body.scale.set(0.7,1.1,0.6);
   body.add(tag); tag.position.set(0,0.03,-0.25); tag.rotation.y = Math.PI; tag.scale.set(0.8,0.8,1);
-  [...arms, ...extra].forEach(a => a.geometry = new THREE.CylinderGeometry(0.03,0.03,1,10));
-  elbows.forEach(e => e.geometry = new THREE.SphereGeometry(0.03,10,8));
+  [...arms, ...extra].forEach(a => a.geometry = new THREE.CylinderGeometry(0.045,0.045,1,10));
+  elbows.forEach(e => e.geometry = new THREE.SphereGeometry(0.045,10,8));
   const more = [[0x111111,new THREE.CylinderGeometry(0.13,0.13,0.3,16),0.36],[0xffee66,new THREE.TorusGeometry(0.17,0.025,8,24),0.42],[0xcc1111,new THREE.TorusGeometry(0.16,0.04,8,16,Math.PI),0.18]]
     .map(([c,geo,y],i) => { const h = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:c})); h.position.y = y; if (i === 1) h.rotation.x = Math.PI/2; head.add(h); return h; });
   hats.push(...more);
@@ -395,7 +396,7 @@ function avatar(){
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.3,12,8), new THREE.MeshBasicMaterial({transparent:true, opacity:0.55, depthTest:false, fog:false}));
   glow.visible = false; g.add(glow);
   const lam = c => new THREE.MeshLambertMaterial({color:c}), flesh = lam(0x6a6a70), blood = new THREE.MeshBasicMaterial({color:0x8a0000});
-  body.scale.set(1.15,1.15,0.9); tail.scale.setScalar(0);
+  body.scale.set(0.75,1.1,0.65); tail.scale.setScalar(0);
   ball(0.17,flesh,0,-0.03,-0.13,body).scale.set(0.9,1.1,0.55);
   for (const x of [-0.11,0.11]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075,0.14,4,10), mat); leg.position.set(x,-0.24,0); body.add(leg); ball(0.085,flesh,x,-0.35,-0.04,body).scale.set(1,0.5,1.4); }
   for (const x of [-0.17,0.17]) ball(0.12,mat,x,0.11,0,body);
@@ -413,7 +414,17 @@ function avatar(){
   pal.clear(); const fur = lam(0x9a6a3a), pale = lam(0xe0c090), ink = lam(0x111111);
   [[0.06,fur,0,0.015,0],[0.04,pale,0,0.01,-0.035],[0.055,fur,0,0.11,0],[0.027,pale,0,0.095,-0.048],[0.009,ink,0,0.103,-0.074],[0.009,ink,-0.022,0.125,-0.05],[0.009,ink,0.022,0.125,-0.05]].forEach(([r,m,x,y,z]) => ball(r,m,x,y,z,pal));
   for (const x of [-1,1]) { ball(0.024,fur,x*0.043,0.16,0,pal); ball(0.026,fur,x*0.065,0.035,-0.01,pal); ball(0.03,fur,x*0.04,-0.035,-0.02,pal); }
-  g.userData = {gore, flesh, cane, bulbs, pal, glow, extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
+  const kinds = [0,1,2,3].map(() => { const k = new THREE.Group(); head.add(k); return k; });
+  const bit = (k,geo,c,x,y,z) => { const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, side:2})); m.position.set(x,y,z); kinds[k].add(m); return m; };
+  for (const s of [-1,1]) {
+    for (let i=0;i<3;i++) bit(0,new THREE.CylinderGeometry(0.025,0.01,0.6,6),0x222222,s*0.35,-0.35-i*0.14,0.05).rotation.z = s*(0.9+i*0.2);
+    bit(2,new THREE.CircleGeometry(0.45,3),0x3a1850,s*0.55,-0.3,0.15);
+    bit(3,new THREE.ConeGeometry(0.08,0.35,8),0xe8e0c8,s*0.2,0.3,0).rotation.z = -s*0.6;
+    bit(3,new THREE.SphereGeometry(0.16,10,8),0x5a1a10,s*0.3,-0.35,0);
+  }
+  for (let i=0;i<6;i++) bit(0,new THREE.SphereGeometry(0.03),0xff0000,-0.12+(i%3)*0.12,0.12+(i>2)*0.07,-0.23);
+  for (let i=0;i<7;i++) bit(1,new THREE.ConeGeometry(0.09,0.4,8),0xcfe8ff,Math.cos(i*0.9)*0.15,-0.95,Math.sin(i*0.9)*0.15).rotation.x = Math.PI;
+  g.userData = {kinds, gore, flesh, cane, bulbs, pal, glow, extra, elbows, mouth, claws, body, parts, tail, fingers, hats, mat, eyes, horns, tag, arms, name:''};
   scene.add(g); return g;
 }
 function pose(g, p){
@@ -448,9 +459,11 @@ function pose(g, p){
   u.glow.visible = gamePhase === 'seeking' && (p.role === 'monster' || p.role === 'hider') && !p.self && Date.now() % 15000 < 1500;
   u.extra[2].visible = u.extra[3].visible = false;
   const bad = p.role === 'monster';
+  u.kinds.forEach((k,i) => k.visible = p.look === i+1);
   u.mat.color.set(bad ? 0x151517 : COLORS[p.color]); u.gore.forEach(b => b.visible = bad);
   u.mouth.visible = bad; u.claws.forEach(c => c.visible = bad);
   u.body.material.color.set(bad ? 0x151517 : COLORS[p.color]);
+  if (p.look) { const c = [0x111111,0xcfe8ff,0x2a1038,0x7a2410][p.look-1]; u.mat.color.set(c); u.body.material.color.set(c); }
   u.parts.visible = u.tail.visible = true;
   u.eyes.color.set(bad ? 0xff2200 : 0xcc8822); u.eyes.color.set(bad ? 0xffee00 : 0xffffff);
   u.horns.forEach(h => h.visible = bad);
@@ -493,6 +506,7 @@ ws.onmessage = e => {
   if (m.type === 'mod') { unlock(); beep(990,0.5); }
   if (m.type === 'tp') { lavaT = 0; lava.visible = false; }
   if (m.type !== 'state') return;
+  if (m.phase === 'hiding' && gamePhase !== 'hiding') { form = 0; mods['No clip'] = false; }
   m.board.forEach(([n,s],i) => boardSigns[i+1].userData.set(n+'  '+s));
   modeSign.userData.set(m.mode); gameMode = m.mode; gamePhase = m.phase;
   for (const [id,v] of peers) if (!m.players.some(p => p.id === id)) { v.pc.close(); peers.delete(id); }
@@ -522,7 +536,7 @@ ws.onmessage = e => {
 setInterval(() => {
   if (ws.readyState !== 1) return;
   const head = headPos();
-  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor, hat, ready, cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], palPos:palPos.toArray(), punch:performance.now()-punchT < 250 || !!keys.KeyP, voice:!!mic, hq:myHands(), curl:myCurl(), yaw:myYaw()}));
+  ws.send(JSON.stringify({pose:[head, ...handPos].flatMap(v => v.toArray()), name:myName, color:myColor, hat, ready, cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], look:form, palPos:palPos.toArray(), punch:performance.now()-punchT < 250 || !!keys.KeyP, voice:!!mic, hq:myHands(), curl:myCurl(), yaw:myYaw()}));
 }, 50);
 
 // ---------- loop (WASD + Q/E to test on a computer) ----------
@@ -597,6 +611,64 @@ function extras(now, dt){
     palPos.y = Math.abs(Math.sin(now/180))*0.08;
   }
 }
+let form = 0; const POWERS = ['Spider: grip to climb air','Ghost: walk through walls','Bat: hold B to fly','Brute: huge jump'];
+const sandSigns = POWERS.map((text,i) => {
+  const x = -4.5+i*3;
+  block(x,0.35,5.5,0.9,0.7,0.9,stone);
+  const statue = avatar(); pose(statue, {pose:[x,1.45,5.5, x-0.35,1.05,5.3, x+0.35,1.05,5.3], role:'lobby', color:0, look:i+1, yaw:0, name:''});
+  const s = label(text.split(':')[0], 0.8, 0.24);
+  button(0,0,0.25, s, () => { form = form === i+1 ? 0 : i+1; mods['No clip'] = form === 2; sandSigns.forEach((q,j) => q.userData.set(form === j+1 ? POWERS[j].split(':')[0]+' ON' : POWERS[j].split(':')[0])); });
+  s.position.set(x,0.55,5); s.rotation.y = Math.PI;
+  neon(text, '#ffffff', 2.6, x,2.2,5.5, Math.PI);
+  return s;
+});
+const EXTRA = ['No clip','Platforms','Teleport gun','Go crazy','Slide','Super jump','See all','Air jump','Rainbow hands','Moon walk'];
+EXTRA.forEach(n => mods[n] = false);
+const panel = Object.keys(mods).map(name => {
+  const s = label(name, 0.2, 0.055); s.userData.ink = '#ffffff';
+  const b = {obj:s, w:0.035, down:false, press:() => { mods[name] = !mods[name]; s.userData.set((mods[name] ? '* ' : '')+name); }};
+  s.userData.s = ''; s.userData.set(name); s.visible = false; scene.add(s); return b;
+});
+let inRoom = false, menuOpen = false, yDown = false, tDown = false; const plats = [null,null];
+function modTick(now){
+  const at = headPos();
+  if (!inRoom && at.x < -9.1 && at.z > 3.6 && at.z < 6.9) { inRoom = menuOpen = true; panel.forEach(b => buttons.push(b)); }
+  const Y = !!src[order[0]]?.gamepad?.buttons[5]?.pressed;
+  if (Y && !yDown) menuOpen = !menuOpen; yDown = Y;
+  panel.forEach((b,i) => { b.obj.visible = inRoom && menuOpen; b.obj.position.copy(handPos[0]); b.obj.position.x += (i%2)*0.21-0.1; b.obj.position.y += 0.42-Math.floor(i/2)*0.065;
+    b.obj.quaternion.copy(camera.quaternion); if (!b.obj.visible) b.down = true; });
+  handPos.forEach((h,i) => {
+    const want = mods.Platforms && src[order[i]]?.gamepad?.buttons[1]?.pressed;
+    if (want && !plats[i]) { block(h.x, h.y-0.14, h.z, 0.5, 0.08, 0.5, 0xaa33ff); plats[i] = [scene.children[scene.children.length-1], solids[solids.length-1]]; }
+    if (!want && plats[i]) { scene.remove(plats[i][0]); solids.splice(solids.indexOf(plats[i][1]),1); plats[i] = null; }
+  });
+  const T = !!src[order[1]]?.gamepad?.buttons[0]?.pressed;
+  if (mods['Teleport gun'] && T && !tDown) {
+    const ray = new THREE.Ray(handPos[1].clone(), new THREE.Vector3(0,0,-1).applyQuaternion(renderer.xr.getController(order[1]).quaternion)), hit = new THREE.Vector3();
+    let best = null; for (const s of solids) if (ray.intersectBox(s, hit) && (!best || hit.distanceTo(ray.origin) < best.distanceTo(ray.origin))) best = hit.clone();
+    if (best) { best.addScaledVector(ray.direction, -0.5); rig.position.set(best.x-camera.position.x*SIZE, Math.max(0,best.y), best.z-camera.position.z*SIZE); vel.set(0,0,0); beep(1500,0.2); }
+  }
+  tDown = T;
+  if (mods['Rainbow hands']) mine.concat(self.children[1], self.children[2]).forEach(h => h.material.color.setHSL(now/2000%1,1,0.5));
+  if (mods['Moon walk'] && vel.y < -1) vel.y = -1;
+  if (mods['Air jump'] && src[order[1]]?.gamepad?.buttons[5]?.pressed) vel.y = 4;
+  if (mods['Go crazy']) myColor = Math.floor(now/150)%6;
+  if (mods.Slide && vel.lengthSq() > 0.5) { rig.position.x += vel.x*0.008; rig.position.z += vel.z*0.008; }
+  if (form === 3 && src[order[1]]?.gamepad?.buttons[3]?.pressed) rig.position.addScaledVector(new THREE.Vector3(0,0,-1).applyAxisAngle(camera.up, myYaw()), 0.12);
+}
+function powers(now){
+  const grip = src.some(s => s?.gamepad?.buttons[1]?.pressed), B = !!src[order[1]]?.gamepad?.buttons[5]?.pressed;
+  if (form === 1 && grip) vel.set(0, Math.max(vel.y, 1.5), 0);
+  if (form === 3 && B) vel.copy(camera.getWorldDirection(new THREE.Vector3())).multiplyScalar(5);
+  if (form === 4 && B && rig.position.y < 0.05) vel.y = 8;
+}
+{ const c = document.createElement('canvas'); c.width = 512; c.height = 256; const tex = new THREE.CanvasTexture(c);
+  screen.geometry = new THREE.PlaneGeometry(1.6,0.8); screen.material.map = tex;
+  screen.userData.set = text => { const g = c.getContext('2d'), grad = g.createLinearGradient(0,0,512,256); grad.addColorStop(0,'#0d5c63'); grad.addColorStop(1,'#3b1361'); g.fillStyle = grad; g.fillRect(0,0,512,256);
+    g.textAlign = 'center'; g.fillStyle = '#ffd166'; g.font = 'bold 34px sans-serif'; g.fillText('SPAWN TERMINAL',256,42);
+    ['COLOR','NAME'].forEach((n,i) => { g.fillStyle = field === i ? '#ffd166' : '#ffffff22'; g.fillRect(40,62+i*52,432,44); g.fillStyle = field === i ? '#111' : '#fff'; g.fillText(n,256,96+i*52); });
+    g.fillStyle = '#fff'; g.fillText(text,256,220,490); tex.needsUpdate = true; };
+  menu(); }
 const keys = {};
 let yaw = 0, last = performance.now();
 onkeydown = e => { keys[e.code] = true; if (e.code === 'KeyR' && !e.repeat) toggleReady(); };
@@ -623,7 +695,7 @@ renderer.setAnimationLoop(now => {
   scene.children[0].intensity = on || rig.position.x < 50 ? 2 : 0.9;
   mine.forEach(h => h.visible = false);
   const eye = headPos();
-  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:myName, hq:myHands(), self:true, palPos:palPos.toArray(), cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], hat, curl:myCurl(), yaw:myYaw()});
+  pose(self, {pose:[eye, ...handPos].flatMap(v => v.toArray()), role:performance.now()-caughtAt < 2000 ? 'caught' : myRole, color:myColor, name:myName, hq:myHands(), self:true, look:form, palPos:palPos.toArray(), cane:worn[7] ? caneAt : 0, pal:worn[9] ? palAt : 0, lit:!!worn[8], hat, curl:myCurl(), yaw:myYaw()});
   const c = (now-caughtAt)/2000;
   flash.visible = c >= 0 && c < 1;
   flash.material.opacity = 0.7*(1-c)*(0.6+0.4*Math.sin(now/60));
@@ -631,7 +703,7 @@ renderer.setAnimationLoop(now => {
   scene.fog.far = dark ? 7 : 70;
   if (dark) scene.children[0].intensity = 0.25;
 
-  grab(); listen(); extras(now, dt);
+  grab(); listen(); extras(now, dt); modTick(now); powers(now);
   const jump = Math.max(0, Math.sin((now-hop)/80))*(now-hop < 1000 ? 0.06 : 0);
   self.userData.pal.position.y += jump;
   bubble.position.copy(self.userData.pal.position); bubble.position.y += 0.25; bubble.quaternion.copy(camera.quaternion);
