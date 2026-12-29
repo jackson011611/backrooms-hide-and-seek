@@ -11,7 +11,7 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 const renderer = new THREE.WebGLRenderer({antialias:true});
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.setPixelRatio?.(1); renderer.xr.setFramebufferScaleFactor?.(0.8); renderer.xr.setFoveation?.(1);
+renderer.setPixelRatio?.(1);
 document.body.append(renderer.domElement, VRButton.createButton(renderer));
 const scene = new THREE.Scene();
 scene.add(new THREE.HemisphereLight(0xffffff, 0x665522, 2));
@@ -666,7 +666,8 @@ const keys = {};
 let yaw = 0, last = performance.now();
 onkeydown = e => { keys[e.code] = true; if (e.code === 'KeyR' && !e.repeat) toggleReady(); };
 onkeyup = e => keys[e.code] = false;
-renderer.setAnimationLoop(now => {
+let broke = '';
+function frame(now){
   const dt = Math.min((now-last)/1000, 0.033); last = now;
   if (renderer.xr.isPresenting) { if (dt > 0 && myRole !== 'caught') physics(dt); }
   else {
@@ -697,7 +698,7 @@ renderer.setAnimationLoop(now => {
   if (dark) scene.children[0].intensity = 0.25;
 
   grab(); listen(); extras(now, dt); modTick(now); horror(now);
-  mirror.visible = headPos().x < -4 && headPos().x > -20;
+  mirror.visible = !renderer.xr.isPresenting && headPos().x < -4 && headPos().x > -20;
   const jump = Math.max(0, Math.sin((now-hop)/80))*(now-hop < 1000 ? 0.06 : 0);
   self.userData.pal.position.y += jump;
   bubble.position.copy(self.userData.pal.position); bubble.position.y += 0.25; bubble.quaternion.copy(camera.quaternion);
@@ -706,6 +707,10 @@ renderer.setAnimationLoop(now => {
     if (inside && !q.inside && ws.readyState === 1) { if (q.name === 'Lava') startLava(); else ws.send(JSON.stringify({setMode:q.name, join:true})); progress('climb'); beep(300,0.6,0.2,'sine'); }
     q.inside = inside; q.ring.rotation.z = now/900;
   }
+}
+renderer.setAnimationLoop(now => {
+  try { frame(now); } catch (e) { if (!broke) { broke = String(e.message || e); say('Error: '+broke.slice(0,40)); } }
+  if (![rig.position.x, rig.position.y, rig.position.z].every(Number.isFinite)) { rig.position.set(0,0,0); vel.set(0,0,0); anchors.fill(null); }
   renderer.render(scene, camera);
 });
 </script>
